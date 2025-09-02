@@ -1,6 +1,6 @@
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
-import 'package:image_duplication_mobile_ui/utils/colors.dart';
+import 'package:image_duplication_mobile_ui/utils/colours.dart';
 import '../utils/constants.dart';
 import '../utils/strings.dart';
 import 'login_screen.dart';

@@ -9,8 +9,16 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  cached_network_image: ^3.4.1
+  photo_view: ^0.14.0
+  intl: ^0.19.0     
+  camera: ^0.11.2
+  path_provider: ^2.1.5
+  path: ^1.9.1
+  permission_handler: ^10.2.0
 
 dev_dependencies:
+
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
@@ -20,6 +28,9 @@ flutter:
   assets:
     - assets/logo.png
     - assets/punjab_emblem.png
+    - assets/camera_icon.png
+    - assets/alert_icon.png
+    - assets/gallery_icon.png
   fonts:
     - family: RAKAS
       fonts:

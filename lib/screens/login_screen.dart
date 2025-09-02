@@ -1,9 +1,9 @@
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
-import 'package:image_duplication_mobile_ui/utils/colors.dart';
+import 'package:image_duplication_mobile_ui/utils/colours.dart';
 import '../utils/constants.dart';
 import '../utils/strings.dart';
-import 'signup_screen.dart';
+import '../utils/routes.dart'; // 👈 use named routes
 
 class LoginScreen extends StatelessWidget {
   const LoginScreen({super.key});
@@ -134,7 +134,10 @@ class _LoginBody extends StatelessWidget {
                           Align(
                             alignment: Alignment.centerRight,
                             child: TextButton(
-                              onPressed: () {},
+                              onPressed: () {
+                                
+                                Navigator.of(context).pushNamed(R.forget);
+                              },
                               style: TextButton.styleFrom(
                                 padding: EdgeInsets.zero,
                                 minimumSize: Size.zero,
@@ -153,7 +156,13 @@ class _LoginBody extends StatelessWidget {
 
                           _GlassButton(
                             label: AppStrings.login,
-                            onPressed: () {},
+                            onPressed: () {
+                              // 👉 after login success, go to Home and clear stack
+                              Navigator.of(context).pushNamedAndRemoveUntil(
+                                R.home,
+                                (route) => false,
+                              );
+                            },
                             filled: true, // primary
                           ),
                           const SizedBox(height: 18),
@@ -181,9 +190,8 @@ class _LoginBody extends StatelessWidget {
                             label: AppStrings.register,
                             filled: false, // outlined/secondary
                             onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(builder: (_) => const SignupScreen()),
-                              );
+                              // 👉 named route to Signup
+                              Navigator.of(context).pushNamed(R.signup);
                             },
                           ),
                         ],
@@ -257,7 +265,6 @@ class _LoginBody extends StatelessWidget {
 class _LogoBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    // Slightly responsive logo size
     final h = MediaQuery.of(context).size.height;
     final double targetH = h < 650 ? 110 : 150;
     final double targetW = h < 650 ? 95 : 130;
@@ -433,7 +440,7 @@ class _GlassButtonState extends State<_GlassButton> {
                   child: TextButton(
                     style: TextButton.styleFrom(
                       backgroundColor: Colors.transparent,
-                      foregroundColor: Colors.white, // white text
+                      foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(AppConst.brField),
                       ),
@@ -441,13 +448,9 @@ class _GlassButtonState extends State<_GlassButton> {
                       padding: EdgeInsets.zero,
                     ),
                     onPressed: widget.onPressed,
-                    child: const Text(
-                      '',
-                      // Label layered below via Stack? We’ll render here:
-                    ),
+                    child: const SizedBox.shrink(),
                   ),
                 ),
-                // Place label on top to ensure crisp text regardless of overlay
                 Positioned.fill(
                   child: Center(
                     child: Text(
