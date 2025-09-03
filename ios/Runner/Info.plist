@@ -49,6 +49,12 @@
 	<string>We need access to your camera</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>We need access to your microphone</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Your description for accessing the photo library</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>We need access to your photos to pick images</string>
+
+
 
 </dict>
 </plist>

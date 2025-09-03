@@ -30,8 +30,8 @@ class _ForgetPasswordScreenState extends State<ForgetPasswordScreen> {
       body: SafeArea(
         child: Center(
           child: Container(
-            width: size.width < 420 ? size.width * 0.88 : 360,
-            height: size.height * 0.92,
+            width: size.width, // Full screen width
+            height: size.height, // Full screen height
             decoration: BoxDecoration(
               color: AppColours.innerDark,
               borderRadius: BorderRadius.circular(8),

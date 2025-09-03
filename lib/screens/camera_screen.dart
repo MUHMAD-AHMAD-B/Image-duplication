@@ -9,166 +9,212 @@ class CameraPage extends StatefulWidget {
   const CameraPage({super.key});
 
   @override
-  _CameraPageState createState() => _CameraPageState();
+  State<CameraPage> createState() => _CameraPageState();
 }
 
 class _CameraPageState extends State<CameraPage> {
-  late CameraController _controller;
+  CameraController? _controller;
   late Future<void> _initializeControllerFuture;
 
-  // List of available cameras
-  List<CameraDescription>? cameras;
-
-  // Store the picture path temporarily
+  List<CameraDescription> _cameras = <CameraDescription>[];
+  int _currentIndex = 0; // active camera index
   String? _imagePath;
 
   @override
   void initState() {
     super.initState();
-    // Initialize the camera
-    _initializeCamera();
+    _initAll();
   }
 
-  // Initialize the camera
-  Future<void> _initializeCamera() async {
-    // Retrieve the list of available cameras
-    cameras = await availableCameras();
+  Future<void> _initAll() async {
+    try {
+      _cameras = await availableCameras();
+      if (_cameras.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context as BuildContext).showSnackBar(
+          const SnackBar(content: Text('No cameras available on this device.')),
+        );
+        return;
+      }
+      // Prefer back camera if present
+      final backIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.back);
+      _currentIndex = backIdx >= 0 ? backIdx : 0;
+      await _startController(_currentIndex);
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context as BuildContext).showSnackBar(
+        SnackBar(content: Text('Camera init failed: $e')),
+      );
+    }
+  }
 
-    // Initialize the camera controller with the first camera
-    _controller = CameraController(cameras![0], ResolutionPreset.high);
-    _initializeControllerFuture = _controller.initialize();
+  Future<void> _startController(int index) async {
+    await _controller?.dispose();
+    final cam = _cameras[index];
+    _controller = CameraController(
+      cam,
+      ResolutionPreset.high,
+      enableAudio: false,
+      imageFormatGroup: ImageFormatGroup.jpeg,
+    );
+    _initializeControllerFuture = _controller!.initialize();
+  }
 
-    // Update the UI after the controller has been initialized
-    setState(() {});
+  Future<void> _switchCamera() async {
+    if (_cameras.length <= 1) return;
+    // Toggle between front/back when possible, else rotate
+    final isFront = _cameras[_currentIndex].lensDirection == CameraLensDirection.front;
+    int next = _currentIndex;
+    if (isFront) {
+      final backIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.back);
+      next = backIdx >= 0 ? backIdx : (_currentIndex + 1) % _cameras.length;
+    } else {
+      final frontIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
+      next = frontIdx >= 0 ? frontIdx : (_currentIndex + 1) % _cameras.length;
+    }
+    _currentIndex = next;
+    await _startController(_currentIndex);
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    // Dispose of the controller when the widget is disposed
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
-  // Save the picture to the local file system
+  // Save to app documents directory
   Future<String> _savePicture(XFile picture) async {
-    final directory = await getApplicationDocumentsDirectory();
-    final String imagePath = join(directory.path, '${DateTime.now().millisecondsSinceEpoch}.jpg');
-    final File file = File(imagePath);
-
-    // Copy the image to the new location
+    final dir = await getApplicationDocumentsDirectory();
+    final path = join(dir.path, '${DateTime.now().millisecondsSinceEpoch}.jpg');
+    final file = File(path);
     await file.writeAsBytes(await picture.readAsBytes());
-    return imagePath;
+    return path;
   }
 
-  // Take a picture
   Future<void> _takePicture() async {
     try {
-      // Ensure the camera is initialized
       await _initializeControllerFuture;
+      if (!mounted || _controller == null) return;
 
-      // Take a picture and get the file
-      final XFile picture = await _controller.takePicture();
+      // avoid double capture
+      if (_controller!.value.isTakingPicture) return;
 
-      // Save the picture locally
-      String imagePath = await _savePicture(picture);
+      final XFile shot = await _controller!.takePicture();
+      final savedPath = await _savePicture(shot);
 
       setState(() {
-        _imagePath = imagePath; // Store the image path for preview
+        _imagePath = savedPath;
       });
     } catch (e) {
-      print("Error while taking picture: $e");
+      if (!mounted) return;
       ScaffoldMessenger.of(context as BuildContext).showSnackBar(
-        const SnackBar(content: Text('Error capturing the picture. Please try again.')),
+        SnackBar(content: Text('Error capturing the picture: $e')),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = _controller;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Camera Page'),
         backgroundColor: Colors.black,
-        titleTextStyle: const TextStyle(color: Colors.white), // Set title text color to white
+        titleTextStyle: const TextStyle(color: Colors.white),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white), // Set back button color to white
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Switch camera',
+            onPressed: _cameras.length <= 1 ? null : _switchCamera,
+            icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white),
+          ),
+        ],
       ),
       body: Center(
         child: _imagePath == null
-            ? FutureBuilder<void>(
-                future: _initializeControllerFuture,
-                builder: (context, snapshot) {
-                  // If the controller is not initialized, show a loading spinner
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const CircularProgressIndicator();
-                  } else if (snapshot.hasError) {
-                    return Text('Error: ${snapshot.error}');
-                  } else {
-                    return Stack(
-                      children: [
-                        CameraPreview(_controller), // Display the camera preview
-                        Positioned(
-                          bottom: 20,
-                          left: 50,
-                          right: 50,
-                          child: ElevatedButton(
-                            onPressed: _takePicture, // Call the take picture method
-                            child: const Text("Take Picture"),
+            ? (controller == null
+                ? const CircularProgressIndicator()
+                : FutureBuilder<void>(
+                    future: _initializeControllerFuture,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const CircularProgressIndicator();
+                      }
+                      if (snapshot.hasError) {
+                        return Text('Camera error: ${snapshot.error}');
+                      }
+                      return Stack(
+                        children: [
+                          Positioned.fill(child: CameraPreview(controller)),
+                          Positioned(
+                            left: 16,
+                            right: 16,
+                            bottom: 24,
+                            child: ElevatedButton(
+                              onPressed: _takePicture,
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(48),
+                                shape: const StadiumBorder(),
+                              ),
+                              child: const Text('Take Picture'),
+                            ),
                           ),
-                        ),
-                      ],
-                    );
-                  }
-                },
-              )
-            : _buildPreview(), // If the image is taken, show the preview
+                        ],
+                      );
+                    },
+                  ))
+            : _buildPreview(context),
       ),
     );
   }
 
-  // Build the preview screen with options to retake, go home, or upload
-  Widget _buildPreview() {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Image.file(File(_imagePath!), fit: BoxFit.cover), // Display the taken picture
-        const SizedBox(height: 20),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Retake Button
-            ElevatedButton(
-              onPressed: () {
-                setState(() {
-                  _imagePath = null; // Reset image path to null to retake
-                });
-              },
-              child: const Text("Retake Photo"),
+  // Preview with wrapped buttons (no overflow)
+  Widget _buildPreview(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.file(
+                File(_imagePath!),
+                fit: BoxFit.contain,
+              ),
             ),
-            const SizedBox(width: 20),
-            // Back to Home Button
-            ElevatedButton(
-              onPressed: () {
-              Navigator.of(context as BuildContext).pushNamed(R.duplicateAlert); // Go back to the previous screen
-              },
-              child: const Text("Back to Home"),
-            ),
-            const SizedBox(width: 20),
-            // Upload Button (you can implement cloud upload later)
-            ElevatedButton(
-              onPressed: () {
-                // Upload logic here (you can implement it later)
-                ScaffoldMessenger.of(context as BuildContext).showSnackBar(
-                  const SnackBar(content: Text('Upload functionality will be added later')),
-                );
-              },
-              child: const Text("Upload Photo"),
-            ),
-          ],
-        ),
-      ],
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              ElevatedButton(
+                onPressed: () => setState(() => _imagePath = null),
+                child: const Text('Retake Photo'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(context).pushNamed(R.home),
+                child: const Text('Back to Home'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Upload functionality will be added later')),
+                  );
+                },
+                child: const Text('Upload Photo'),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

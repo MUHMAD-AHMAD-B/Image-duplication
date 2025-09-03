@@ -61,10 +61,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
+    final size = MediaQuery.of(context).size; // Get full screen size
     final df = DateFormat('dd MMM yyyy • hh:mm a');
 
-    // newest first
+    // Sort items based on selected criteria
     _items.sort((a, b) {
       if (_sortCriteria == 'Name') {
         return a.fileName.compareTo(b.fileName);
@@ -80,15 +80,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
       body: SafeArea(
         child: Center(
           child: Container(
-            width: size.width < 420 ? size.width * 0.88 : 360,
-            height: size.height * 0.92,
+            width: size.width, // Full screen width
+            height: size.height, // Full screen height
             decoration: BoxDecoration(
               color: AppColours.innerDark,
               borderRadius: BorderRadius.circular(16),
             ),
             child: Stack(
               children: [
-                // diagonal accent
+                // Diagonal accent
                 ClipPath(
                   clipper: _TopLeftGapDiagonalClipperHistory(),
                   child: Container(color: AppColours.accent),
@@ -490,7 +490,6 @@ class _NavItemH extends StatelessWidget {
     );
   }
 }
-
 
 // ===== Diagonal band (same shape) =====
 class _TopLeftGapDiagonalClipperHistory extends CustomClipper<Path> {

@@ -9,12 +9,12 @@ class AppStrings {
   static const or = 'or';
 
   // Login
-  static const loginTitle = 'LOGIN';
-  static const email = 'Email Address';
-  static const password = 'Password';
-  static const forgot = 'Forgot Password ?';
-  static const login = 'Login';
-  static const register = 'Register';
+static const String loginSubtitle = "LOGIN";
+  static const String email = 'Email Address';
+  static const String password = 'Password';
+  static const String forgot = 'Forgot Password?';
+  static const String needSignUp = 'Don\'t have an account? Sign Up';
+  static const String loginTitle = 'IMAGE DUPLICATION';
 
   // Signup
   static const accountCreation = 'ACCOUNT CREATION';
@@ -25,6 +25,7 @@ class AppStrings {
   static const createPassword = 'Create Password';
   static const confirmPassword = 'Confirm Password';
   static const terms = 'I agree to the terms and conditions';
+   static const login = 'Login';
   static const termsNote =
       'By creating an account, you agree to our government data protection policies.';
   static const createAccount = 'Create Account';

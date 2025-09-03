@@ -37,8 +37,8 @@ class _FaqScreenState extends State<FaqScreen> {
       body: SafeArea(
         child: Center(
           child: Container(
-            width: size.width < 420 ? size.width * 0.88 : 360,
-            height: size.height * 0.92,
+            width: size.width, // Set the width to full screen width
+            height: size.height, // Set the height to full screen height
             decoration: BoxDecoration(
               color: AppColours.innerDark,
               borderRadius: BorderRadius.circular(AppConst.brCard),

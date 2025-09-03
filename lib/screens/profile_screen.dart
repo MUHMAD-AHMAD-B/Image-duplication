@@ -1,4 +1,3 @@
-// lib/screens/profile_screen.dart
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:image_duplication_mobile_ui/utils/colours.dart';
@@ -12,8 +11,7 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen>
-    with SingleTickerProviderStateMixin {
+class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProviderStateMixin {
   int _current = 3;
 
   // controllers to detect edits
@@ -26,8 +24,7 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   bool _dirty = false;
 
-  late final AnimationController _saveCtl =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 160));
+  late final AnimationController _saveCtl = AnimationController(vsync: this, duration: const Duration(milliseconds: 160));
   late final Animation<double> _scale = Tween(begin: 0.8, end: 1.0).animate(_saveCtl);
   late final Animation<double> _fade = Tween(begin: 0.0, end: 1.0).animate(_saveCtl);
 
@@ -94,150 +91,156 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Full screen width and height
     final size = MediaQuery.of(context).size;
+    final viewInsets = MediaQuery.of(context).viewInsets.bottom; // keyboard height
+
+    final safeCardWidth = size.width; // Full width using MediaQuery
+    final safeCardHeight = size.height; // Full height using MediaQuery
 
     return Scaffold(
       backgroundColor: AppColours.outerDark,
       body: SafeArea(
-        child: Center(
-          child: Container(
-            // match HomeScreen card sizing
-            width: size.width < 420 ? size.width * 0.88 : 360,
-            height: size.height * 0.92,
-            decoration: BoxDecoration(
-              color: AppColours.innerDark,
-              borderRadius: BorderRadius.circular(AppConst.brCard),
-            ),
-            child: Stack(
-              children: [
-                // diagonal accent band
-                ClipPath(
-                  clipper: _TopLeftGapDiagonalClipper(),
-                  child: Container(color: AppColours.accent),
-                ),
+        child: SingleChildScrollView(  // Wrap the entire layout in SingleChildScrollView
+          child: Center(
+            child: Container(
+              width: safeCardWidth,
+              height: safeCardHeight,
+              decoration: BoxDecoration(
+                color: AppColours.innerDark,
+                borderRadius: BorderRadius.circular(AppConst.brCard),
+              ),
+              child: Stack(
+                children: [
+                  // diagonal accent band
+                  ClipPath(
+                    clipper: _TopLeftGapDiagonalClipper(),
+                    child: Container(color: AppColours.accent),
+                  ),
 
-                // content
-                Column(
-                  children: [
-                    // header
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 16, 20, 0),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'YOUR PROFILE',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                fontFamily: AppConst.fontPrimary,
+                  // content
+                  Column(
+                    children: [
+                      // header
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 16, 20, 0),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'YOUR PROFILE',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  fontFamily: AppConst.fontPrimary,
+                                ),
                               ),
                             ),
-                          ),
-                          Image.asset(
-                            'assets/punjab_emblem.png',
-                            width: 42,
-                            height: 42,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => const Icon(
-                              Icons.eco_outlined,
-                              color: Colors.white70,
-                              size: 26,
+                            Image.asset(
+                              'assets/punjab_emblem.png',
+                              width: 42,
+                              height: 42,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const Icon(
+                                Icons.eco_outlined,
+                                color: Colors.white70,
+                                size: 26,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // avatar (tap = mock upload -> dirty)
+                      GestureDetector(
+                        onTap: () {
+                          _markDirty();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Avatar changed (mock)')),
+                          );
+                        },
+                        child: Container(
+                          width: 96,
+                          height: 96,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFFB388FF), Color(0xFF7C4DFF)],
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // avatar (tap = mock upload -> dirty)
-                    GestureDetector(
-                      onTap: () {
-                        _markDirty();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Avatar changed (mock)')),
-                        );
-                      },
-                      child: Container(
-                        width: 96,
-                        height: 96,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [Color(0xFFB388FF), Color(0xFF7C4DFF)],
-                          ),
+                          child: const Icon(Icons.person, color: Colors.white, size: 52),
                         ),
-                        child: const Icon(Icons.person, color: Colors.white, size: 52),
                       ),
-                    ),
 
-                    const SizedBox(height: 24),
+                      const SizedBox(height: 24),
 
-                    // fields
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Column(
-                        children: [
-                          _GlassField(hint: 'Full name', controller: _name),
-                          const SizedBox(height: 12),
-                          _GlassField(hint: 'Username', controller: _user),
-                          const SizedBox(height: 12),
-                          _GlassField(
-                            hint: 'Phone number',
-                            controller: _phone,
-                            keyboardType: TextInputType.phone,
-                          ),
-                          const SizedBox(height: 12),
-                          _GlassField(
-                            hint: 'Email',
-                            controller: _email,
-                            keyboardType: TextInputType.emailAddress,
-                          ),
-                          const SizedBox(height: 12),
-                          _GlassField(hint: 'School', controller: _dept),
-                          
-                        ],
+                      // fields
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Column(
+                          children: [
+                            _GlassField(hint: 'Full name', controller: _name),
+                            const SizedBox(height: 12),
+                            _GlassField(hint: 'Username', controller: _user),
+                            const SizedBox(height: 12),
+                            _GlassField(
+                              hint: 'Phone number',
+                              controller: _phone,
+                              keyboardType: TextInputType.phone,
+                            ),
+                            const SizedBox(height: 12),
+                            _GlassField(
+                              hint: 'Email',
+                              controller: _email,
+                              keyboardType: TextInputType.emailAddress,
+                            ),
+                            const SizedBox(height: 12),
+                            _GlassField(hint: 'School', controller: _dept),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
+                      const SizedBox(height: 10),
 
-                  
-
-                    // 🔹 GLASS LOGOUT BUTTON
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                      child: _GlassButton(
-                        label: 'Logout',
-                        filled: false,           // outlined/secondary look
-                        onPressed: _logout,
+                      // 🔹 GLASS LOGOUT BUTTON
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                        child: _GlassButton(
+                          label: 'Logout',
+                          filled: true,          
+                          onPressed: () {
+                            print("Logout button pressed"); // Debugging print
+                            Navigator.of(context).pushNamedAndRemoveUntil(R.login, (route) => false);
+                          },
+                        ),
                       ),
-                    ),
                       const Spacer(),
 
-                    // bottom nav
-                    _FrostNavBar(currentIndex: _current, onTap: _onNavTap),
-                  ],
-                ),
+                      // bottom nav
+                      _FrostNavBar(currentIndex: _current, onTap: _onNavTap),
+                    ],
+                  ),
 
-                // floating save pill (appears on edits/uploads)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 70, // above nav bar
-                  child: IgnorePointer(
-                    ignoring: !_dirty,
-                    child: _SavePill(
-                      scale: _scale,
-                      fade: _fade,
-                      onPressed: _saveProfile,
+                  // floating save pill (appears on edits/uploads)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 70, // above nav bar
+                    child: IgnorePointer(
+                      ignoring: !_dirty,
+                      child: _SavePill(
+                        scale: _scale,
+                        fade: _fade,
+                        onPressed: _saveProfile,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -245,7 +248,6 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 }
-
 // ===== Save pill =====
 class _SavePill extends StatelessWidget {
   const _SavePill({
@@ -287,7 +289,6 @@ class _SavePill extends StatelessWidget {
     );
   }
 }
-
 
 // ===== Frosted NavBar (shared look) =====
 class _FrostNavBar extends StatelessWidget {
@@ -355,7 +356,7 @@ class _TopLeftGapDiagonalClipper extends CustomClipper<Path> {
     path.moveTo(size.width * 0.89, 0);
     path.lineTo(size.width, 0);
     path.lineTo(size.width * 0.89, size.height);
-    path.lineTo(-20, size.height);
+    path.lineTo(0, size.height);
     path.close();
     return path;
   }
@@ -364,7 +365,55 @@ class _TopLeftGapDiagonalClipper extends CustomClipper<Path> {
   bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
 }
 
-// ===== glass text field =====
+class _GlassButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onPressed;
+  final bool filled;
+
+  const _GlassButton({
+    required this.label,
+    required this.onPressed,
+    this.filled = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onPressed, // This will trigger the onPressed callback
+      child: Container(
+        height: AppConst.btnHeight,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppConst.brField),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              const Color.fromARGB(255, 2, 89, 31).withOpacity(0.8),  // Start with black
+              const Color.fromARGB(255, 3, 131, 3).withOpacity(0.8),  // End with white
+            ],
+          ),
+          border: Border.all(
+            color: Colors.white.withOpacity(0.35), // Add border with slight opacity
+            width: 1.2,
+          ),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w400,
+              fontFamily: AppConst.fontPrimary,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
 class _GlassField extends StatelessWidget {
   const _GlassField({
     required this.hint,
@@ -381,133 +430,30 @@ class _GlassField extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10), // Apply blur effect
         child: Container(
           height: 48,
           alignment: Alignment.centerLeft,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.18),
+            color: Colors.white.withOpacity(0.18), // Transparent white color
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withOpacity(0.35)),
+            border: Border.all(color: Colors.white.withOpacity(0.35)), // Border styling
           ),
           child: TextField(
             controller: controller,
             keyboardType: keyboardType,
-            style: const TextStyle(color: Colors.white, fontFamily: AppConst.fontPrimary),
-            cursorColor: Colors.white70,
+            style: const TextStyle(color: Colors.white, fontFamily: AppConst.fontPrimary), // Text style
+            cursorColor: Colors.white70, // Cursor color
             decoration: InputDecoration(
               isDense: true,
-              border: InputBorder.none,
-              hintText: hint,
+              border: InputBorder.none, // Remove the default border
+              hintText: hint, // Hint text
               hintStyle: const TextStyle(
-                color: Color(0xFFEFF2F2),
+                color: Color(0xFFEFF2F2), // Hint text color
                 fontSize: 16,
                 fontFamily: AppConst.fontPrimary,
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ===== GLASS BUTTON (reused for Logout) =====
-class _GlassButton extends StatefulWidget {
-  final String label;
-  final VoidCallback onPressed;
-  final bool filled;
-
-  const _GlassButton({
-    super.key,
-    required this.label,
-    required this.onPressed,
-    this.filled = true,
-  });
-
-  @override
-  State<_GlassButton> createState() => _GlassButtonState();
-}
-
-class _GlassButtonState extends State<_GlassButton> {
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final filled = widget.filled;
-
-    return AnimatedScale(
-      scale: _pressed ? 0.98 : 1.0,
-      duration: const Duration(milliseconds: 120),
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        child: SizedBox(
-          width: double.infinity,
-          height: AppConst.btnHeight,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppConst.brField),
-            child: Stack(
-              children: [
-                BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                  child: const SizedBox.expand(),
-                ),
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(AppConst.brField),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: filled
-                          ? [
-                              const Color.fromARGB(255, 1, 84, 4).withOpacity(0.20),
-                              const Color.fromARGB(255, 1, 56, 17).withOpacity(0.28),
-                            ]
-                          : [
-                              Colors.white.withOpacity(0.10),
-                              Colors.white.withOpacity(0.06),
-                            ],
-                    ),
-                    border: Border.all(
-                      color: filled
-                          ? const Color.fromARGB(255, 238, 239, 238).withOpacity(0.40)
-                          : const Color.fromARGB(255, 1, 68, 21).withOpacity(0.65),
-                      width: 1.2,
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      backgroundColor: Colors.transparent,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(AppConst.brField),
-                      ),
-                      overlayColor: const Color.fromARGB(255, 27, 27, 27).withOpacity(0.10),
-                      padding: EdgeInsets.zero,
-                    ),
-                    onPressed: widget.onPressed,
-                    child: const SizedBox.shrink(),
-                  ),
-                ),
-                Positioned.fill(
-                  child: Center(
-                    child: Text(
-                      widget.label,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w400,
-                        fontFamily: AppConst.fontPrimary,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
             ),
           ),
         ),

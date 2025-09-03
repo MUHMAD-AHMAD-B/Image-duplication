@@ -34,18 +34,19 @@ class _SignupScreenState extends State<SignupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-    final safeCardWidth  = AppConst.clampWidth(size.width);
+    final size = MediaQuery.of(context).size; // Full screen width and height
+    final viewInsets = MediaQuery.of(context).viewInsets.bottom; // keyboard height
+    final safeCardWidth = AppConst.clampWidth(size.width);
     final safeCardHeight = AppConst.minScrollBodyHeight(size.height);
 
     return Scaffold(
       backgroundColor: AppColours.outerDark,
-      resizeToAvoidBottomInset: true,
+      resizeToAvoidBottomInset: true, // Automatically resize when keyboard shows
       body: SafeArea(
         child: Center(
           child: Container(
-            width: safeCardWidth,
-            height: safeCardHeight, // keep your original 0.92h card
+            width: size.width, // Full width using MediaQuery
+            height: size.height, // Full screen height using MediaQuery
             decoration: BoxDecoration(
               color: AppColours.innerDark,
               borderRadius: BorderRadius.circular(AppConst.brCard),

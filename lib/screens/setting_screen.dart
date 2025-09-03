@@ -6,6 +6,7 @@ import 'package:image_duplication_mobile_ui/utils/routes.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -40,152 +41,154 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Full screen width and height
     final size = MediaQuery.of(context).size;
+    final viewInsets = MediaQuery.of(context).viewInsets.bottom; // keyboard height
+    final safeCardWidth = size.width; // Full width using MediaQuery
+    final safeCardHeight = size.height; // Full height using MediaQuery
 
     return Scaffold(
       backgroundColor: AppColours.outerDark,
-      body: SafeArea(
-        child: Center(
-          child: Container(
-            width: size.width < 420 ? size.width * 0.88 : 360,
-            height: size.height * 0.92,
-            decoration: BoxDecoration(
-              color: AppColours.innerDark,
-              borderRadius: BorderRadius.circular(AppConst.brCard),
-            ),
-            child: Stack(
-              children: [
-                // diagonal accent band
-                ClipPath(
-                  clipper: _TopLeftGapDiagonalClipper(),
-                  child: Container(color: AppColours.accent),
-                ),
-
-                Column(
-                  children: [
-                    // ===== Header =====
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 16, 20, 0),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'SETTINGS',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                fontFamily: AppConst.fontPrimary,
-                              ),
+      body: Center(
+        child: Container(
+          width: safeCardWidth,
+          height: safeCardHeight,
+          decoration: BoxDecoration(
+            color: AppColours.innerDark,
+            borderRadius: BorderRadius.circular(AppConst.brCard),
+          ),
+          child: Stack(
+            children: [
+              // diagonal accent band
+              ClipPath(
+                clipper: _TopLeftGapDiagonalClipper(),
+                child: Container(color: AppColours.accent),
+              ),
+              Column(
+                children: [
+                  // ===== Header =====
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 16, 20, 0),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'SETTINGS',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              fontFamily: AppConst.fontPrimary,
                             ),
                           ),
-                          Image.asset(
-                            'assets/punjab_emblem.png',
-                            width: 42, height: 42, fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => const Icon(
-                              Icons.eco_outlined, color: Colors.white70, size: 26,
+                        ),
+                        Image.asset(
+                          'assets/punjab_emblem.png',
+                          width: 42,
+                          height: 42,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const Icon(
+                            Icons.eco_outlined,
+                            color: Colors.white70,
+                            size: 26,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // ===== Body =====
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8 + viewInsets, // To account for keyboard space
+                      ),
+                      child: Column(
+                        children: [
+                          // --- App Section ---
+                          _SectionTitle('App'),
+                          const SizedBox(height: 8),
+                          _GlassSwitchTile(
+                            icon: Icons.sync_outlined,
+                            title: 'Background sync',
+                            subtitle: 'Keep data fresh in the background',
+                            value: _backgroundSync,
+                            onChanged: (v) => setState(() => _backgroundSync = v),
+                          ),
+                          const SizedBox(height: 10),
+                          _GlassDropdownTile<String>(
+                            icon: Icons.language_outlined,
+                            title: 'Language',
+                            value: _language,
+                            items: const ['English', 'Urdu'].map((e) =>
+                                DropdownMenuItem(value: e, child: Text(e))).toList(),
+                            onChanged: (v) => setState(() => _language = v ?? _language),
+                          ),
+                          const SizedBox(height: 18),
+
+                          // --- Account Section ---
+                          _SectionTitle('Account'),
+                          const SizedBox(height: 8),
+                          _GlassActionTile(
+                            icon: Icons.lock_reset_rounded,
+                            title: 'Change password',
+                            onTap: () => Navigator.of(context).pushNamed(R.changepass)
+                          ),
+                          const SizedBox(height: 10),
+                          _GlassActionTile(
+                            icon: Icons.download_rounded,
+                            title: 'Export my data',
+                            onTap: () {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Export started (mock)')),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 18),
+
+                          // --- About Section ---
+                          _SectionTitle('About'),
+                          const SizedBox(height: 8),
+                          _GlassStaticTile(
+                            icon: Icons.info_outline_rounded,
+                            title: 'Version',
+                            trailing: const Text('1.0.0',
+                              style: TextStyle(color: Colors.white70, fontFamily: AppConst.fontPrimary)),
+                          ),
+                          const SizedBox(height: 14),
+
+                          _SectionTitle('Help & Support'),
+                          const SizedBox(height: 8),
+                          _GlassActionTile(
+                            icon: Icons.help_outline,
+                            title: 'FAQ',
+                            onTap: () => Navigator.of(context).pushNamed(R.faq)
+                         ),
+                          const SizedBox(height: 24),
+
+                          // Footer text
+                          const Text(
+                            'Created by Ahmad Bhatti, Saad, Ishtiaq and Moeez',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                              fontFamily: AppConst.fontPrimary,
                             ),
                           ),
                         ],
                       ),
                     ),
+                  ),
 
-                    const SizedBox(height: 16),
-
-                    // ===== Body =====
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        child: Column(
-                          children: [
-                            // --- App Section ---
-                            _SectionTitle('App'),
-                            const SizedBox(height: 8),
-                            _GlassSwitchTile(
-                              icon: Icons.sync_outlined,
-                              title: 'Background sync',
-                              subtitle: 'Keep data fresh in the background',
-                              value: _backgroundSync,
-                              onChanged: (v) => setState(() => _backgroundSync = v),
-                            ),
-                            const SizedBox(height: 10),
-                            _GlassDropdownTile<String>(
-                              icon: Icons.language_outlined,
-                              title: 'Language',
-                              value: _language,
-                              items: const ['English', 'Urdu'].map((e) =>
-                                  DropdownMenuItem(value: e, child: Text(e))).toList(),
-                              onChanged: (v) => setState(() => _language = v ?? _language),
-                            ),
-
-                            const SizedBox(height: 18),
-
-                            // --- Account Section ---
-                            _SectionTitle('Account'),
-                            const SizedBox(height: 8),
-                            _GlassActionTile(
-                              icon: Icons.lock_reset_rounded,
-                              title: 'Change password',
-                             onTap: () => Navigator.of(context).pushNamed(R.changepass)
-                            ),
-                            const SizedBox(height: 10),
-                            _GlassActionTile(
-                              icon: Icons.download_rounded,
-                              title: 'Export my data',
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Export started (mock)')),
-                                );
-                              },
-                            ),
-
-                            const SizedBox(height: 18),
-
-                            // --- About Section ---
-                            _SectionTitle('About'),
-                            const SizedBox(height: 8),
-                            _GlassStaticTile(
-                              icon: Icons.info_outline_rounded,
-                              title: 'Version',
-                              trailing: const Text('1.0.0',
-                                style: TextStyle(color: Colors.white70, fontFamily: AppConst.fontPrimary)),
-                            ),
-                            const SizedBox(height: 14),
-
-                            _SectionTitle('Help & Support'),
-                            const SizedBox(height: 8),
-                            _GlassActionTile(
-                              icon: Icons.help_outline,
-                              title: 'FAQ',
-                              onTap: () => Navigator.of(context).pushNamed(R.faq)
-                      
-                              ,
-                            ),
-
-                            const SizedBox(height: 24),
-
-                              // Footer text
-                            const Text(
-                              'Created by Ahmad Bhatti, Saad, Ishtiaq and Moeez',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                                fontFamily: AppConst.fontPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    // ===== Bottom nav (shared) =====
-                    _FrostNavBar(currentIndex: _current, onTap: _onNavTap),
-                  ],
-                ),
-              ],
-            ),
+                  // ===== Bottom nav (shared) =====
+                  _FrostNavBar(currentIndex: _current, onTap: _onNavTap),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -391,8 +394,6 @@ class _GlassTile extends StatelessWidget {
     );
   }
 }
-
-
 
 // ===== Frosted NavBar (shared look) =====
 class _FrostNavBar extends StatelessWidget {
