@@ -4,29 +4,38 @@ publish_to: 'none'
 version: 0.1.0
 
 environment:
-  sdk: ^3.8.1
+  sdk: ">=3.4.0 <4.0.0"
+  # If you also want to pin Flutter, uncomment the next line and set appropriately:
+  # flutter: ">=3.22.0"
 
 dependencies:
   flutter:
     sdk: flutter
   cached_network_image: ^3.4.1
   photo_view: ^0.14.0
-  intl: ^0.19.0     
+  intl: ^0.19.0
   camera: ^0.11.2
   path_provider: ^2.1.5
   path: ^1.9.1
-  permission_handler: ^11.3.1 
+  permission_handler: ^11.3.1
   image_picker: ^1.2.0
   photo_manager: ^3.7.1
- 
 
 dev_dependencies:
-
-
-
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.13.1
+
+# Configuration for flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/logo.png"
+  # Optional (Android adaptive icon)
+  adaptive_icon_background: "@android:color/transparent"
+  adaptive_icon_foreground: "assets/logo.png"
+  
 
 flutter:
   uses-material-design: true
@@ -40,6 +49,6 @@ flutter:
     - family: RAKAS
       fonts:
         - asset: assets/fonts/RAKAS.ttf
+    - family: times
+      fonts:
         - asset: assets/fonts/times.ttf
-
-

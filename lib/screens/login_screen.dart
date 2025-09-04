@@ -28,230 +28,231 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    final viewInsets = MediaQuery.of(context).viewInsets.bottom; // Get the keyboard height
     final safeCardWidth = AppConst.clampWidth(size.width);
-    final safeCardHeight = AppConst.minScrollBodyHeight(size.height);
 
-    return Scaffold(
-      backgroundColor: AppColours.outerDark,
-      resizeToAvoidBottomInset: true, // Automatically resize when keyboard shows
-      body: SafeArea(
-        child: Stack(
-          children: [
-            // Background: Diagonal Green Band
-            ClipPath(
-              clipper: _TopLeftGapDiagonalClipper(),
-              child: Container(
-                color: AppColours.accent,
-                height: size.height, // Ensure the band covers the full height
-                width: size.width, // Ensure the band covers the full width
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(), // dismiss keyboard on tap
+      child: Scaffold(
+        backgroundColor: AppColours.outerDark,
+        // Keep layout fixed; footer stays down and content won't jump with keyboard
+        resizeToAvoidBottomInset: false,
+        body: SafeArea(
+          child: Stack(
+            children: [
+              // Background: Diagonal Green Band
+              ClipPath(
+                clipper: _TopLeftGapDiagonalClipper(),
+                child: SizedBox(
+                  height: size.height,
+                  width: size.width,
+                  child: ColoredBox(color: AppColours.accent),
+                ),
               ),
-            ),
 
-            // Foreground: Main Content
-            Column(
-              children: [
-                // Scrollable form content
-                Expanded(
-                  child: SingleChildScrollView( // Wrap the form in a scroll view
-                    padding: EdgeInsets.only(bottom: viewInsets), // Account for the keyboard
-                    child: Padding(
-                      padding: AppConst.pagePadding,
+              // Foreground: Main Content (NO SCROLL)
+              Column(
+                children: [
+                  // Top spacing
+                  const SizedBox(height: 18),
+
+                  // Header: Logo + Title
+                  Padding(
+                    padding: AppConst.pagePadding,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.start,
+                      children: [
+                        _LogoBox(),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            AppStrings.loginTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: AppConst.fontPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // ===== Center Block (Title + Form) =====
+                  Padding(
+                    padding: AppConst.pagePadding.copyWith(top: 0),
+                    child: ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(maxWidth: AppConst.maxFormWidth),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          const Text(
+                            AppStrings.loginSubtitle,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 26,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: AppConst.fontPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(height: 1.5, color: Colors.white24),
                           const SizedBox(height: 18),
 
-                          // Logo + Title
+                          // Email and Password Fields (wired to controllers)
+                          _GlassTextField(
+                            labelText: AppStrings.email,
+                            keyboardType: TextInputType.emailAddress,
+                            suffixIcon: Icons.mail_outline,
+                            controller: _email,
+                          ),
+                          const SizedBox(height: 14),
+                          _GlassTextField(
+                            labelText: AppStrings.password,
+                            obscureText: true,
+                            suffixIcon: Icons.lock_outline,
+                            controller: _password,
+                          ),
+
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: () {
+                                Navigator.of(context).pushNamed(R.forget);
+                              },
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                minimumSize: Size.zero,
+                              ),
+                              child: const Text(
+                                AppStrings.forgot,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white,
+                                  fontFamily: AppConst.fontPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 10),
+
+                          // Login Button
+                          _GlassButton(
+                            label: AppStrings.login,
+                            onPressed: () {
+                              // Perform validation/auth here if needed
+                              Navigator.of(context).pushNamedAndRemoveUntil(
+                                R.home,
+                                (route) => false,
+                              );
+                            },
+                            filled: true,
+                          ),
+
+                          const SizedBox(height: 18),
+
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.start,
                             children: [
-                               _LogoBox(),
-                              const SizedBox(width: 8),
-                              const Expanded(
+                              Expanded(child: _line()),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 10),
                                 child: Text(
-                                  AppStrings.loginTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  AppStrings.or,
                                   style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
                                     fontFamily: AppConst.fontPrimary,
                                   ),
                                 ),
                               ),
+                              Expanded(child: _line()),
                             ],
                           ),
+                          const SizedBox(height: 14),
 
-                          const SizedBox(height: 24),
+                          // Sign up Button
+                          _GlassButton(
+                            label: AppStrings.needSignUp,
+                            filled: false,
+                            onPressed: () {
+                              Navigator.of(context).pushNamed(R.signup);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
 
-                          // ===== Center Block (Title + Form) =====
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: AppConst.maxFormWidth),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                  // Take remaining space so footer stays at bottom
+                  const Spacer(),
+
+                  // Footer section fixed at the bottom (transparent)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Center(
+                      child: IntrinsicWidth(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(height: 1.5, color: Colors.white24),
+                            const SizedBox(height: 12),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Text(
-                                  AppStrings.loginSubtitle,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w700,
-                                    fontFamily: AppConst.fontPrimary,
+                                Image.asset(
+                                  'assets/punjab_emblem.png',
+                                  width: 60,
+                                  height: 60,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.eco_outlined,
+                                    color: Colors.white70,
+                                    size: 32,
                                   ),
                                 ),
-                                const SizedBox(height: 8),
-                                Container(height: 1.5, color: Colors.white24),
-                                const SizedBox(height: 18),
-
-                                // Email and Password Fields
-                                const _GlassTextField(
-                                  labelText: AppStrings.email,
-                                  keyboardType: TextInputType.emailAddress,
-                                  suffixIcon: Icons.mail_outline,
-                                ),
-                                const SizedBox(height: 14),
-
-                                const _GlassTextField(
-                                  labelText: AppStrings.password,
-                                  obscureText: true,
-                                  suffixIcon: Icons.lock_outline,
-                                ),
-
-                                const SizedBox(height: 8),
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: TextButton(
-                                    onPressed: () {
-                                      Navigator.of(context).pushNamed(R.forget);
-                                    },
-                                    style: TextButton.styleFrom(
-                                      padding: EdgeInsets.zero,
-                                      minimumSize: Size.zero,
-                                    ),
-                                    child: const Text(
-                                      AppStrings.forgot,
+                                const SizedBox(width: 10),
+                                Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: const [
+                                    Text(
+                                      AppStrings.govOf,
                                       style: TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.white,
+                                        color: Color.fromARGB(255, 239, 235, 235),
+                                        fontSize: 22,
                                         fontFamily: AppConst.fontPrimary,
                                       ),
                                     ),
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-
-                                // Login Button
-                                _GlassButton(
-                                  label: AppStrings.login, // Added the label
-                                  onPressed: () {
-                                    // 👉 after login success, go to Home and clear stack
-                                    Navigator.of(context).pushNamedAndRemoveUntil(
-                                      R.home,
-                                      (route) => false,
-                                    );
-                                  },
-                                  filled: true, // primary
-                                ),
-                                const SizedBox(height: 18),
-
-                                Row(
-                                  children: [
-                                    Expanded(child: _line()),
-                                    const Padding(
-                                      padding: EdgeInsets.symmetric(horizontal: 10),
-                                      child: Text(
-                                        AppStrings.or,
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 14,
-                                          fontFamily: AppConst.fontPrimary,
-                                        ),
+                                    Text(
+                                      AppStrings.punjab,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w500,
+                                        fontFamily: AppConst.fontPrimary,
                                       ),
                                     ),
-                                    Expanded(child: _line()),
                                   ],
-                                ),
-                                const SizedBox(height: 14),
-
-                                // Sign up Button
-                                _GlassButton(
-                                  label: AppStrings.needSignUp, // Added the label
-                                  filled: false, // outlined/secondary
-                                  onPressed: () {
-                                    // Navigate to Signup Screen
-                                    Navigator.of(context).pushNamed(R.signup);
-                                  },
-                                ),
+                                )
                               ],
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 8),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-
-                // Footer section that stays fixed at the bottom with transparency
-                Container(
-                  color: Colors.transparent, // Transparent footer
-                  padding: const EdgeInsets.all(12),
-                  child: Center(
-                    child: IntrinsicWidth(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(height: 1.5, color: Colors.white24),
-                          const SizedBox(height: 12),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Image.asset(
-                                'assets/punjab_emblem.png',
-                                width: 60,
-                                height: 60,
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) =>
-                                    const Icon(Icons.eco_outlined, color: Colors.white70, size: 32),
-                              ),
-                              const SizedBox(width: 10),
-                              Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: const [
-                                  Text(
-                                    AppStrings.govOf,
-                                    style: TextStyle(
-                                      color: Color.fromARGB(255, 239, 235, 235),
-                                      fontSize: 22,
-                                      fontFamily: AppConst.fontPrimary,
-                                    ),
-                                  ),
-                                  Text(
-                                    AppStrings.punjab,
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w500,
-                                      fontFamily: AppConst.fontPrimary,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -283,12 +284,11 @@ class _TopLeftGapDiagonalClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
     final path = Path();
-    path.moveTo(size.width * 0.89, 0);  // Start point for diagonal line
-    path.lineTo(size.width, 0);          // Horizontal line
-    path.lineTo(size.width * 0.89, size.height); // Diagonal line to bottom right
-    path.lineTo(-20, size.height);       // Vertical line to bottom left
-    path.close();                        // Close the path
-
+    path.moveTo(size.width * 0.89, 0);
+    path.lineTo(size.width, 0);
+    path.lineTo(size.width * 0.89, size.height);
+    path.lineTo(-20, size.height);
+    path.close();
     return path;
   }
 
@@ -302,12 +302,14 @@ class _GlassTextField extends StatelessWidget {
   final bool obscureText;
   final TextInputType? keyboardType;
   final IconData? suffixIcon;
+  final TextEditingController? controller;
 
   const _GlassTextField({
     required this.labelText,
     this.obscureText = false,
     this.keyboardType,
     this.suffixIcon,
+    this.controller,
   });
 
   @override
@@ -337,6 +339,7 @@ class _GlassTextField extends StatelessWidget {
             ],
           ),
           child: TextField(
+            controller: controller,
             obscureText: obscureText,
             keyboardType: keyboardType,
             style: const TextStyle(
@@ -350,7 +353,8 @@ class _GlassTextField extends StatelessWidget {
                 color: Colors.white70,
                 fontFamily: AppConst.fontPrimary,
               ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               border: InputBorder.none,
               suffixIcon: suffixIcon == null
                   ? null
@@ -358,7 +362,8 @@ class _GlassTextField extends StatelessWidget {
                       padding: const EdgeInsets.only(right: 8.0),
                       child: Icon(suffixIcon, size: 18, color: Colors.white),
                     ),
-              suffixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              suffixIconConstraints:
+                  const BoxConstraints(minWidth: 36, minHeight: 36),
             ),
           ),
         ),
@@ -439,7 +444,8 @@ class _GlassButtonState extends State<_GlassButton> {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(AppConst.brField),
                       ),
-                      overlayColor: const Color.fromARGB(255, 27, 27, 27).withOpacity(0.10),
+                      overlayColor:
+                          const Color.fromARGB(255, 27, 27, 27).withOpacity(0.10),
                       padding: EdgeInsets.zero,
                     ),
                     onPressed: widget.onPressed,
@@ -468,4 +474,5 @@ class _GlassButtonState extends State<_GlassButton> {
   }
 }
 
-Widget _line() => Container(height: 2, color: const Color.fromARGB(255, 244, 244, 244));
+Widget _line() =>
+    Container(height: 2, color: const Color.fromARGB(255, 244, 244, 244));

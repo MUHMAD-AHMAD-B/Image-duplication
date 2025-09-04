@@ -1,166 +1,122 @@
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:photo_manager/photo_manager.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'dart:ui'; // For BackdropFilter for glassy effect
 
 class GalleryScreen extends StatefulWidget {
   const GalleryScreen({super.key});
 
   @override
-  _GalleryScreenState createState() => _GalleryScreenState();
+  State<GalleryScreen> createState() => _GalleryScreenState();
 }
 
 class _GalleryScreenState extends State<GalleryScreen> {
-  File? _image; // Variable to store selected image
-  final ImagePicker _picker = ImagePicker(); // For picking images
+  File? _image; // Selected image
+  final ImagePicker _picker = ImagePicker();
 
-  // List to store albums
-  List<AssetPathEntity> _albums = [];
+  bool _hasUsablePermission = false; // granted OR limited (iOS)
 
   @override
   void initState() {
     super.initState();
-    _requestPermission(); // Request permission on screen load
+    _initPermissionsAndPick(auto: true);
   }
 
-  // Request permission for photo access
-  Future<void> _requestPermission() async {
-    final permissionStatus = await Permission.photos.request();
-
-    // Log the permission status for debugging
-    print("Permission Status: ${permissionStatus.isGranted ? "Granted" : "Denied"}");
-
-    if (permissionStatus.isGranted) {
-      // Permission granted, load albums and pick an image
-      print("Permission granted");
-      _loadAlbums();
-    } else if (permissionStatus.isDenied) {
-      // If permission is denied, show a dialog asking to go to settings
-      print("Permission denied");
+  /// If [auto] is true → pick image immediately after permission check
+  Future<void> _initPermissionsAndPick({bool auto = false}) async {
+    final ok = await _ensurePhotoPermission();
+    if (!ok) {
+      if (!mounted) return;
       _showPermissionDeniedDialog();
-    } else if (permissionStatus.isPermanentlyDenied) {
-      // If permission is permanently denied, guide the user to the settings page
-      print("Permission permanently denied");
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Permission permanently denied. Please enable it from settings.')),
-      );
-      openAppSettings(); // Opens app settings to enable permissions manually
+      return;
+    }
+    setState(() => _hasUsablePermission = true);
+
+    if (auto) {
+      await _pickImage();
     }
   }
 
-  // Load albums from the gallery
-  Future<void> _loadAlbums() async {
-    final albums = await PhotoManager.getAssetPathList(onlyAll: true);
+  Future<bool> _ensurePhotoPermission() async {
+    try {
+      if (Platform.isIOS) {
+        final status = await Permission.photos.status;
+        if (_isUsablePhotosStatus(status)) return true;
+        final req = await Permission.photos.request();
+        return _isUsablePhotosStatus(req);
+      }
 
-    setState(() {
-      _albums = albums; // Store albums
-    });
+      if (Platform.isAndroid) {
+        var status = await Permission.photos.status;
+        if (status.isGranted) return true;
+
+        status = await Permission.photos.request();
+        if (status.isGranted) return true;
+
+        var storage = await Permission.storage.status;
+        if (storage.isGranted) return true;
+
+        storage = await Permission.storage.request();
+        if (storage.isGranted) return true;
+
+        return false;
+      }
+
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
-  // Pick image from gallery using ImagePicker
+  bool _isUsablePhotosStatus(PermissionStatus s) {
+    return s.isGranted || s.isLimited;
+  }
+
   Future<void> _pickImage() async {
-    final XFile? pickedFile = await _picker.pickImage(source: ImageSource.gallery);
-
-    if (pickedFile != null) {
-      setState(() {
-        _image = File(pickedFile.path); // Store the selected image
-      });
+    final XFile? picked = await _picker.pickImage(source: ImageSource.gallery);
+    if (picked != null && mounted) {
+      setState(() => _image = File(picked.path));
     }
   }
 
-  // Function to display the selected photo from an album
-  Future<void> _showAlbumPhotos(AssetPathEntity album) async {
-    final assets = await album.getAssetListRange(start: 0, end: 100); // Get first 100 images
-
-    // Display the images from the album
+  void _showPermissionDeniedDialog() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        content: GridView.builder(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3),
-          itemCount: assets.length,
-          itemBuilder: (context, index) {
-            return GestureDetector(
-              onTap: () async {
-                final asset = assets[index];
-                final file = await asset.file; // Await to get the actual file
-
-                // Check if file is not null
-                if (file != null) {
-                  setState(() {
-                    _image = file; // Set the selected image
-                  });
-                  Navigator.pop(context); // Close the album view
-                } else {
-                  print("No file found");
-                }
-              },
-              child: FutureBuilder<File?>(  // Await the future to get the file
-                future: assets[index].file,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.done) {
-                    if (snapshot.hasData) {
-                      return Image.file(
-                        snapshot.data!,  // Use the file after it's resolved
-                        fit: BoxFit.cover,
-                      );
-                    } else {
-                      return const Icon(Icons.error, color: Colors.white); // In case of error
-                    }
-                  } else {
-                    return const CircularProgressIndicator();  // While loading
-                  }
-                },
-              ),
-            );
-          },
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Permission Required'),
+        content: const Text(
+          'This feature needs access to your photos.\n'
+          'Please enable Photos permission in Settings.',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              await openAppSettings();
+            },
+            child: const Text('Open Settings'),
+          ),
+        ],
       ),
     );
   }
 
-  // Upload the selected image (You can implement this later)
   void _uploadImage() {
-    if (_image != null) {
-      // Upload logic will go here (to be implemented later)
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Uploading the image...')),
-      );
-    } else {
+    if (_image == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No image selected')),
       );
+      return;
     }
-  }
-
-  // Show a dialog when permission is denied
-  void _showPermissionDeniedDialog() {
-    showDialog(
-      context: context,
-      barrierDismissible: false, // Prevent dismissing the dialog by tapping outside
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('Permission Denied'),
-          content: const Text('You have denied the permission to access photos. Would you like to go to settings and enable it?'),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop(); // Close the dialog
-              },
-              child: const Text('Deny'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop(); // Close the dialog
-                openAppSettings(); // Opens app settings for permission management
-              },
-              child: const Text('Go to Settings'),
-            ),
-          ],
-        );
-      },
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Uploading the image...')),
     );
   }
 
@@ -168,120 +124,84 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Gallery', style: TextStyle(fontFamily: 'RAKAS', color: Color.fromARGB(255, 233, 228, 228))), // Using Rakkas font
+        title: const Text(
+          'Gallery',
+          style: TextStyle(fontFamily: 'RAKAS', color: Color.fromARGB(255, 233, 228, 228)),
+        ),
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          color: Colors.white,
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.of(context).pop(),
         ),
         flexibleSpace: Container(
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             gradient: LinearGradient(
-              colors: [const Color.fromARGB(255, 99, 117, 100), const Color.fromARGB(255, 6, 101, 11)], // Green and Dark Green
+              colors: [Color.fromARGB(255, 99, 117, 100), Color.fromARGB(255, 6, 101, 11)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
           ),
         ),
       ),
-      body: Column(
-        children: [
-          // Gallery Above AppBar: White Background
-          Column(
-            children: [
-              // Display albums
-              if (_albums.isNotEmpty)
-                ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: _albums.length,
-                  itemBuilder: (context, index) {
-                    return ListTile(
-                      title: Text(
-                        _albums[index].name,
-                        style: const TextStyle(color: Colors.black, fontFamily: 'RAKAS'),
-                      ),
-                      onTap: () => _showAlbumPhotos(_albums[index]),
-                    );
-                  },
-                ),
-            ],
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color.fromARGB(0, 4, 87, 7), Color.fromARGB(255, 2, 40, 5)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
           ),
-          // Display selected image or image pick button
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [const Color.fromARGB(0, 4, 87, 7), const Color.fromARGB(255, 2, 40, 5)], // Gradient of green shades
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
-              child: Center(
-                child: _image == null
-                    ? Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Text(
-                            'No image selected',
-                            style: TextStyle(color: Colors.white, fontSize: 18),
-                          ),
-                          const SizedBox(height: 20),
-                          // Add button to pick an image if permission is granted
-                          GlassyButton(
-                            onPressed: _pickImage,
-                            text: 'Pick Image from Gallery',
-                          ),
-                        ],
-                      )
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          // Display selected image
-                          Image.file(
-                            _image!,
-                            height: 300,
-                            width: 300,
-                            fit: BoxFit.cover,
-                          ),
-                          const SizedBox(height: 20),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              // Cancel button to reset the selected image
-                              GlassyButton(
-                                onPressed: () {
-                                  setState(() {
-                                    _image = null; // Reset the selected image
-                                  });
-                                },
-                                text: 'Cancel',
-                              ),
-                              const SizedBox(width: 20),
-                              // Upload button to simulate upload
-                              GlassyButton(
-                                onPressed: _uploadImage,
-                                text: 'Upload',
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-              ),
-            ),
-          ),
-        ],
+        ),
+        child: Center(
+          child: (!_hasUsablePermission)
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text('Photos permission is required', style: TextStyle(color: Colors.white, fontSize: 16)),
+                    const SizedBox(height: 12),
+                    GlassyButton(onPressed: () => _initPermissionsAndPick(auto: true), text: 'Enable Photos Access'),
+                  ],
+                )
+              : (_image == null
+                  ? Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text('No image selected', style: TextStyle(color: Colors.white, fontSize: 18)),
+                        const SizedBox(height: 20),
+                        // ✅ Keep the button so user can re-open picker
+                        GlassyButton(onPressed: _pickImage, text: 'Pick Image from Gallery'),
+                      ],
+                    )
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Image.file(_image!, height: 300, width: 300, fit: BoxFit.cover),
+                        const SizedBox(height: 20),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            GlassyButton(
+                              onPressed: () => setState(() => _image = null),
+                              text: 'Cancel',
+                            ),
+                            const SizedBox(width: 16),
+                            GlassyButton(onPressed: _uploadImage, text: 'Upload'),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        // ✅ Re-pick option shown even after selecting
+                        GlassyButton(onPressed: _pickImage, text: 'Pick Another Image'),
+                      ],
+                    )),
+        ),
       ),
     );
   }
 }
 
-// Glassy Button Widget
 class GlassyButton extends StatelessWidget {
   final VoidCallback onPressed;
   final String text;
-
   const GlassyButton({super.key, required this.onPressed, required this.text});
 
   @override
@@ -293,14 +213,11 @@ class GlassyButton extends StatelessWidget {
         child: ElevatedButton(
           onPressed: onPressed,
           style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent, // Transparent background
-            side: BorderSide(color: Colors.white, width: 2), // White border
+            backgroundColor: Colors.transparent,
+            side: const BorderSide(color: Colors.white, width: 2),
             padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 12),
           ),
-          child: Text(
-            text,
-            style: const TextStyle(color: Colors.white, fontFamily: 'RAKAS'),
-          ),
+          child: Text(text, style: const TextStyle(color: Colors.white, fontFamily: 'RAKAS')),
         ),
       ),
     );

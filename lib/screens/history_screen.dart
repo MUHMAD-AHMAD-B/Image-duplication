@@ -59,6 +59,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
+  Future<bool> _handleBack() async {
+    Navigator.of(context).pushNamedAndRemoveUntil(R.home, (route) => false);
+    return false; // prevent default pop
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size; // Get full screen size
@@ -75,118 +80,115 @@ class _HistoryScreenState extends State<HistoryScreen> {
       }
     });
 
-    return Scaffold(
-      backgroundColor: AppColours.outerDark,
-      body: SafeArea(
-        child: Center(
-          child: Container(
-            width: size.width, // Full screen width
-            height: size.height, // Full screen height
-            decoration: BoxDecoration(
-              color: AppColours.innerDark,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Stack(
-              children: [
-                // Diagonal accent
-                ClipPath(
-                  clipper: _TopLeftGapDiagonalClipperHistory(),
-                  child: Container(color: AppColours.accent),
-                ),
-                Column(
-                  children: [
-                    // ===== Header =====
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 16, 20, 0),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'HISTORY',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                fontFamily: 'Rakkas', // Heading font
+    return WillPopScope(
+      onWillPop: _handleBack,
+      child: Scaffold(
+        backgroundColor: AppColours.outerDark,
+        body: SafeArea(
+          child: Center(
+            child: Container(
+              width: size.width, // Full screen width
+              height: size.height, // Full screen height
+              decoration: BoxDecoration(
+                color: AppColours.innerDark,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Stack(
+                children: [
+                  // Diagonal accent
+                  ClipPath(
+                    clipper: _TopLeftGapDiagonalClipperHistory(),
+                    child: Container(color: AppColours.accent),
+                  ),
+                  Column(
+                    children: [
+                      // ===== Header =====
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            const SizedBox(width: 6),
+                            const Expanded(
+                              child: Text(
+                                'HISTORY',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  fontFamily: 'Rakkas', // Heading font
+                                ),
                               ),
                             ),
-                          ),
-                          Row(
-                            children: [
-                              PopupMenuButton<String>(
-                                onSelected: (String selected) {
-                                  setState(() {
-                                    _sortCriteria = selected;
-                                  });
-                                },
-                                icon: Icon(
-                                  Icons.sort,
-                                  color: AppColours.white, // Button icon color
-                                ),
-                                color: AppColours.innerDark, // Dropdown background color
-                                itemBuilder: (BuildContext context) {
-                                  return ['Name', 'Date', 'Newest'].map((String value) {
-                                    return PopupMenuItem<String>(
-                                      value: value,
-                                      child: Text('Sort by $value', style: TextStyle(color: Colors.white)),
-                                    );
-                                  }).toList();
-                                },
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-
-                    // ===== List =====
-                    Expanded(
-                      child: RefreshIndicator(
-                        color: Colors.white,
-                        backgroundColor: AppColours.innerDark,
-                        onRefresh: () async {
-                          // Hook your API refresh/pagination here
-                          await Future.delayed(const Duration(milliseconds: 700));
-                          setState(() {});
-                        },
-                        child: ListView.separated(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          itemCount: _items.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 12),
-                          itemBuilder: (context, index) {
-                            final it = _items[index];
-                            return _HistoryGlassTile(
-                              item: it,
-                              dateText: df.format(it.uploadedAt),
-                              onPreviewTap: () => _openFullScreen(it),
-                              onTap: () => setState(() => it.expanded = !it.expanded),
-                              onMenu: (sel) {
-                                if (sel == 'open') _openFullScreen(it);
-                                if (sel == 'delete') {
-                                  setState(() => _items.removeAt(index));
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Deleted')),
-                                  );
-                                }
-                                if (sel == 'share') {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Share coming soon')),
-                                  );
-                                }
+                            PopupMenuButton<String>(
+                              onSelected: (String selected) {
+                                setState(() {
+                                  _sortCriteria = selected;
+                                });
                               },
-                            );
-                          },
+                              icon: Icon(Icons.sort, color: AppColours.white),
+                              color: AppColours.innerDark,
+                              itemBuilder: (BuildContext context) {
+                                return ['Name', 'Date', 'Newest'].map((String value) {
+                                  return PopupMenuItem<String>(
+                                    value: value,
+                                    child: Text('Sort by $value', style: const TextStyle(color: Colors.white)),
+                                  );
+                                }).toList();
+                              },
+                            ),
+                          ],
                         ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
 
-                    // ===== Bottom nav (shared look) =====
-                    _FrostNavBarHistory(currentIndex: _current, onTap: _onNavTap),
-                  ],
-                ),
-              ],
+                      // ===== List =====
+                      Expanded(
+                        child: RefreshIndicator(
+                          color: Colors.white,
+                          backgroundColor: AppColours.innerDark,
+                          onRefresh: () async {
+                            // Hook your API refresh/pagination here
+                            await Future.delayed(const Duration(milliseconds: 700));
+                            setState(() {});
+                          },
+                          child: ListView.separated(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            itemCount: _items.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 12),
+                            itemBuilder: (context, index) {
+                              final it = _items[index];
+                              return _HistoryGlassTile(
+                                item: it,
+                                dateText: df.format(it.uploadedAt),
+                                onPreviewTap: () => _openFullScreen(it),
+                                onTap: () => setState(() => it.expanded = !it.expanded),
+                                onMenu: (sel) {
+                                  if (sel == 'open') _openFullScreen(it);
+                                  if (sel == 'delete') {
+                                    setState(() => _items.removeAt(index));
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Deleted')),
+                                    );
+                                  }
+                                  if (sel == 'share') {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Share coming soon')),
+                                    );
+                                  }
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+
+                      // ===== Bottom nav (shared look) =====
+                      _FrostNavBarHistory(currentIndex: _current, onTap: _onNavTap),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),

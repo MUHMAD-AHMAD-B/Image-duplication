@@ -11,10 +11,10 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProviderStateMixin {
+class _ProfileScreenState extends State<ProfileScreen>
+    with SingleTickerProviderStateMixin {
   int _current = 3;
 
-  // controllers to detect edits
   final _name = TextEditingController();
   final _user = TextEditingController();
   final _phone = TextEditingController();
@@ -24,9 +24,14 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
 
   bool _dirty = false;
 
-  late final AnimationController _saveCtl = AnimationController(vsync: this, duration: const Duration(milliseconds: 160));
-  late final Animation<double> _scale = Tween(begin: 0.8, end: 1.0).animate(_saveCtl);
-  late final Animation<double> _fade = Tween(begin: 0.0, end: 1.0).animate(_saveCtl);
+  late final AnimationController _saveCtl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 160),
+  );
+  late final Animation<double> _scale =
+      Tween(begin: 0.8, end: 1.0).animate(_saveCtl);
+  late final Animation<double> _fade =
+      Tween(begin: 0.0, end: 1.0).animate(_saveCtl);
 
   void _markDirty() {
     if (!_dirty) {
@@ -38,7 +43,6 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
-    // optional prefill
     _name.text = '';
     _user.text = '';
     _phone.text = '';
@@ -64,7 +68,6 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     setState(() => _current = i);
 
     if (i == 0) {
-      // Home: go to Home and clear stack
       Navigator.of(context).pushNamedAndRemoveUntil(R.home, (route) => false);
     } else if (i == 1) {
       Navigator.pushReplacementNamed(context, R.history);
@@ -77,7 +80,6 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
 
   Future<void> _saveProfile() async {
     FocusScope.of(context).unfocus();
-    // TODO: persist to API/Firestore using values from controllers
     setState(() => _dirty = false);
     _saveCtl.reverse();
     ScaffoldMessenger.of(context)
@@ -85,62 +87,63 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   }
 
   void _logout() {
-    // TODO: clear auth/session if needed
     Navigator.of(context).pushNamedAndRemoveUntil(R.login, (route) => false);
+  }
+
+  Future<bool> _handleBack() async {
+    Navigator.of(context).pushNamedAndRemoveUntil(R.home, (route) => false);
+    return false; // prevent default pop
   }
 
   @override
   Widget build(BuildContext context) {
-    // Full screen width and height
     final size = MediaQuery.of(context).size;
-    final viewInsets = MediaQuery.of(context).viewInsets.bottom; // keyboard height
 
-    final safeCardWidth = size.width; // Full width using MediaQuery
-    final safeCardHeight = size.height; // Full height using MediaQuery
-
-    return Scaffold(
-      backgroundColor: AppColours.outerDark,
-      body: SafeArea(
-        child: SingleChildScrollView(  // Wrap the entire layout in SingleChildScrollView
+    return WillPopScope(
+      onWillPop: _handleBack,
+      child: Scaffold(
+        backgroundColor: AppColours.outerDark,
+        resizeToAvoidBottomInset:
+            false, // keep layout fixed; prevents overflow when keyboard shows
+        body: SafeArea(
           child: Center(
             child: Container(
-              width: safeCardWidth,
-              height: safeCardHeight,
+              width: size.width,
+              height: size.height,
               decoration: BoxDecoration(
                 color: AppColours.innerDark,
                 borderRadius: BorderRadius.circular(AppConst.brCard),
               ),
               child: Stack(
                 children: [
-                  // diagonal accent band
+                  // Accent band
                   ClipPath(
                     clipper: _TopLeftGapDiagonalClipper(),
                     child: Container(color: AppColours.accent),
                   ),
 
-                  // content
+                  // Content (fixed height, no scroll)
                   Column(
                     children: [
-                      // header
+                      // Header
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 16, 20, 0),
+                        padding: const EdgeInsets.fromLTRB(20, 16, 0, 0),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Expanded(
-                              child: Text(
-                                'YOUR PROFILE',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                  fontFamily: AppConst.fontPrimary,
-                                ),
+                            Text(
+                              'YOUR PROFILE',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 25,
+                                fontWeight: FontWeight.w800,
+                                fontFamily: AppConst.fontPrimary,
                               ),
                             ),
+                            SizedBox(width: 160,),
                             Image.asset(
                               'assets/punjab_emblem.png',
-                              width: 42,
+                              width: 52,
                               height: 42,
                               fit: BoxFit.contain,
                               errorBuilder: (_, __, ___) => const Icon(
@@ -154,12 +157,13 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       ),
                       const SizedBox(height: 16),
 
-                      // avatar (tap = mock upload -> dirty)
+                      // Avatar
                       GestureDetector(
                         onTap: () {
                           _markDirty();
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Avatar changed (mock)')),
+                            const SnackBar(
+                                content: Text('Avatar changed (mock)')),
                           );
                         },
                         child: Container(
@@ -173,13 +177,14 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                               colors: [Color(0xFFB388FF), Color(0xFF7C4DFF)],
                             ),
                           ),
-                          child: const Icon(Icons.person, color: Colors.white, size: 52),
+                          child: const Icon(Icons.person,
+                              color: Colors.white, size: 52),
                         ),
                       ),
 
                       const SizedBox(height: 24),
 
-                      // fields
+                      // Fields
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: Column(
@@ -204,32 +209,32 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                           ],
                         ),
                       ),
+
                       const SizedBox(height: 10),
 
-                      // 🔹 GLASS LOGOUT BUTTON
+                      // Logout
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 10),
                         child: _GlassButton(
                           label: 'Logout',
-                          filled: true,          
-                          onPressed: () {
-                            print("Logout button pressed"); // Debugging print
-                            Navigator.of(context).pushNamedAndRemoveUntil(R.login, (route) => false);
-                          },
+                          filled: true,
+                          onPressed: _logout,
                         ),
                       ),
+
                       const Spacer(),
 
-                      // bottom nav
+                      // Bottom nav remains visible even with keyboard
                       _FrostNavBar(currentIndex: _current, onTap: _onNavTap),
                     ],
                   ),
 
-                  // floating save pill (appears on edits/uploads)
+                  // Save pill: FIXED position above bottom nav (does NOT follow keyboard)
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 70, // above nav bar
+                    bottom: 70, // just above nav bar
                     child: IgnorePointer(
                       ignoring: !_dirty,
                       child: _SavePill(
@@ -248,6 +253,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     );
   }
 }
+
 // ===== Save pill =====
 class _SavePill extends StatelessWidget {
   const _SavePill({
@@ -271,17 +277,28 @@ class _SavePill extends StatelessWidget {
             decoration: BoxDecoration(
               color: AppColours.accent,
               borderRadius: BorderRadius.circular(24),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.25), blurRadius: 8, offset: const Offset(0, 3))],
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.25),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                )
+              ],
             ),
             child: TextButton.icon(
               style: TextButton.styleFrom(
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24)),
               ),
               onPressed: onPressed,
               icon: const Icon(Icons.save_rounded),
-              label: const Text('Save', style: TextStyle(fontSize: 16, fontFamily: AppConst.fontPrimary)),
+              label: const Text(
+                'Save',
+                style: TextStyle(fontSize: 16, fontFamily: AppConst.fontPrimary),
+              ),
             ),
           ),
         ),
@@ -290,7 +307,7 @@ class _SavePill extends StatelessWidget {
   }
 }
 
-// ===== Frosted NavBar (shared look) =====
+// ===== Frosted NavBar =====
 class _FrostNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
@@ -311,10 +328,30 @@ class _FrostNavBar extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _NavItem(icon: Icons.home_rounded,     index: 0, current: currentIndex, onTap: onTap),
-              _NavItem(icon: Icons.history_rounded,  index: 1, current: currentIndex, onTap: onTap),
-              _NavItem(icon: Icons.settings_rounded, index: 2, current: currentIndex, onTap: onTap),
-              _NavItem(icon: Icons.person_rounded,   index: 3, current: currentIndex, onTap: onTap),
+              _NavItem(
+                icon: Icons.home_rounded,
+                index: 0,
+                current: currentIndex,
+                onTap: onTap,
+              ),
+              _NavItem(
+                icon: Icons.history_rounded,
+                index: 1,
+                current: currentIndex,
+                onTap: onTap,
+              ),
+              _NavItem(
+                icon: Icons.settings_rounded,
+                index: 2,
+                current: currentIndex,
+                onTap: onTap,
+              ),
+              _NavItem(
+                icon: Icons.person_rounded,
+                index: 3,
+                current: currentIndex,
+                onTap: onTap,
+              ),
             ],
           ),
         ),
@@ -328,7 +365,12 @@ class _NavItem extends StatelessWidget {
   final int index;
   final int current;
   final ValueChanged<int> onTap;
-  const _NavItem({required this.icon, required this.index, required this.current, required this.onTap});
+  const _NavItem({
+    required this.icon,
+    required this.index,
+    required this.current,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -342,13 +384,17 @@ class _NavItem extends StatelessWidget {
           color: active ? Colors.white.withOpacity(0.14) : Colors.transparent,
           borderRadius: BorderRadius.circular(20),
         ),
-        child: Icon(icon, size: 26, color: active ? Colors.white : Colors.white70),
+        child: Icon(
+          icon,
+          size: 26,
+          color: active ? Colors.white : Colors.white70,
+        ),
       ),
     );
   }
 }
 
-// ===== diagonal band (same shape as Home) =====
+// ===== Accent band shape =====
 class _TopLeftGapDiagonalClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
@@ -365,6 +411,7 @@ class _TopLeftGapDiagonalClipper extends CustomClipper<Path> {
   bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
 }
 
+// ===== Reusable widgets =====
 class _GlassButton extends StatelessWidget {
   final String label;
   final VoidCallback onPressed;
@@ -379,21 +426,21 @@ class _GlassButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: onPressed, // This will trigger the onPressed callback
+      onTap: onPressed,
       child: Container(
         height: AppConst.btnHeight,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppConst.brField),
-          gradient: LinearGradient(
+          gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              const Color.fromARGB(255, 2, 89, 31).withOpacity(0.8),  // Start with black
-              const Color.fromARGB(255, 3, 131, 3).withOpacity(0.8),  // End with white
+              Color.fromARGB(255, 2, 89, 31),
+              Color.fromARGB(255, 3, 131, 3),
             ],
           ),
           border: Border.all(
-            color: Colors.white.withOpacity(0.35), // Add border with slight opacity
+            color: Colors.white54,
             width: 1.2,
           ),
         ),
@@ -413,7 +460,6 @@ class _GlassButton extends StatelessWidget {
   }
 }
 
-
 class _GlassField extends StatelessWidget {
   const _GlassField({
     required this.hint,
@@ -427,34 +473,38 @@ class _GlassField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppConst.brField.toDouble());
     return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: radius,
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10), // Apply blur effect
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
         child: Container(
           height: 48,
           alignment: Alignment.centerLeft,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.18), // Transparent white color
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withOpacity(0.35)), // Border styling
+            color: Colors.white.withOpacity(0.18),
+            borderRadius: radius,
+            border: Border.all(color: Colors.white.withOpacity(0.35)),
           ),
           child: TextField(
             controller: controller,
             keyboardType: keyboardType,
-            style: const TextStyle(color: Colors.white, fontFamily: AppConst.fontPrimary), // Text style
-            cursorColor: Colors.white70, // Cursor color
-            decoration: InputDecoration(
+            style: const TextStyle(
+              color: Colors.white,
+              fontFamily: AppConst.fontPrimary,
+            ),
+            cursorColor: Colors.white70,
+            decoration: const InputDecoration(
               isDense: true,
-              border: InputBorder.none, // Remove the default border
-              hintText: hint, // Hint text
-              hintStyle: const TextStyle(
-                color: Color(0xFFEFF2F2), // Hint text color
+              border: InputBorder.none,
+              hintText: '',
+              hintStyle: TextStyle(
+                color: Color(0xFFEFF2F2),
                 fontSize: 16,
                 fontFamily: AppConst.fontPrimary,
               ),
-            ),
+            ).copyWith(hintText: hint),
           ),
         ),
       ),
