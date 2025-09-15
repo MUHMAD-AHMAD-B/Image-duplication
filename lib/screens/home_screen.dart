@@ -20,7 +20,6 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _current = i);
 
     if (i == 0) {
-      // already on Home
       return;
     } else if (i == 1) {
       Navigator.pushReplacementNamed(context, R.history);
@@ -33,125 +32,146 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final bottomInset = mq.padding.bottom;
+
+    // Unified horizontal padding so headers align with tiles
+    const double hPad = 30.0;
+    const double gap = 16.0;
+
+    // Compute a responsive square size for the two grid tiles (Camera, Gallery)
+    final double squareSize =
+        ((mq.size.width - (hPad * 2) - gap) / 2).clamp(96.0, 220.0);
+
     return Scaffold(
       backgroundColor: AppColours.outerDark,
-      body: SafeArea( // ✅ prevents covering the status/notification bar
-        child: Center(
-          child: Container(
-            width: double.infinity,   // ✅ respect SafeArea / available width
-            height: double.infinity,  // ✅ respect SafeArea / available height
-            decoration: BoxDecoration(
-              color: AppColours.innerDark,
-              borderRadius: BorderRadius.circular(AppConst.brCard),
-            ),
-            child: Stack(
-              children: [
-                // Diagonal accent
-                ClipPath(
-                  clipper: _TopLeftGapDiagonalClipper(),
-                  child: Container(color: AppColours.accent),
-                ),
+      body: SafeArea(
+        top: true,
+        bottom: false,
+        child: Container(
+          width: double.infinity,
+          height: double.infinity,
+          decoration: BoxDecoration(
+            color: AppColours.innerDark,
+            borderRadius: BorderRadius.circular(AppConst.brCard),
+          ),
+          child: Stack(
+            children: [
+              // Diagonal accent background
+              ClipPath(
+                clipper: _TopLeftGapDiagonalClipper(),
+                child: Container(color: AppColours.accent),
+              ),
 
-                Column(
-                  children: [
-                    // ===== Header =====
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 16, 0, 0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Align(
-                            alignment: Alignment.topRight,
-                            child: Image.asset(
-                              "assets/punjab_emblem.png",
-                              width: 80,
-                              height: 60,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => const Icon(
-                                Icons.eco_outlined,
-                                color: Colors.white70,
-                                size: 28,
-                              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // ===== Header (aligned with tiles via symmetric horizontal padding) =====
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(hPad, 12, 0, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Align(
+                          alignment: Alignment.topRight,
+                          child: Image.asset(
+                            "assets/punjab_emblem.png",
+                            width: 62,
+                            height: 54,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const Icon(
+                              Icons.eco_outlined,
+                              color: Colors.white70,
+                              size: 28,
                             ),
                           ),
-                          const SizedBox(height: 20),
-                          const Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              "DASHBOARD",
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 32,
-                                fontWeight: FontWeight.w800,
-                                fontFamily: AppConst.fontPrimary,
-                              ),
-                            ),
+                        ),
+                        const SizedBox(height: 62),
+                        const Text(
+                          "DASHBOARD",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            fontFamily: AppConst.fontPrimary,
                           ),
-                          const Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              "Image Duplication",
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                fontFamily: AppConst.fontPrimary,
-                              ),
-                            ),
+                        ),
+                        const Text(
+                          "Image Duplication",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            fontFamily: AppConst.fontPrimary,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
+                  ),
 
-                    // ===== Big centered tiles =====
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(30, 0, 30, 0),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                  const SizedBox(height: 20),
+
+                  // ===== Main tiles (no scroll view) =====
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: hPad),
+                    child: Column(
+                      children: [
+                        // Row of two SQUARE tiles (Camera, Gallery)
+                        Row(
                           children: [
-                            _DashTile(
+                            _SquareDashTile(
+                              size: squareSize,
                               icon: "assets/camera_icon.png",
                               label: "Camera",
                               dark: true,
-                              onTap: () {
-                                Navigator.of(context).pushNamed(R.camera);
-                              },
+                              onTap: () => Navigator.of(context).pushNamed(R.camera),
                             ),
-                            const SizedBox(height: 20),
-                            _DashTile(
+                            const SizedBox(width: gap),
+                            _SquareDashTile(
+                              size: squareSize,
                               icon: "assets/gallery_icon.png",
                               label: "Gallery",
                               dark: false,
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => const GalleryScreen(),
-                                  ),
-                                );
-                              },
-                            ),
-                            const SizedBox(height: 20),
-                            _DashTile(
-                              icon: "assets/alert_icon.png",
-                              label: "Alerts",
-                              dark: true,
-                              onTap: () {
-                                Navigator.of(context).pushNamed(R.duplicateAlert);
-                              },
+                              onTap: () => Navigator.of(context).pushNamed(R.gallery),
                             ),
                           ],
                         ),
-                      ),
-                    ),
 
-                    // ===== Bottom nav (frosted) =====
-                    _FrostNavBar(currentIndex: _current, onTap: _onNavTap),
-                  ],
-                )
-              ],
-            ),
+                        const SizedBox(height: gap),
+
+                        // Wide tile: Comparison
+                        _DashTile(
+                          icon: "assets/comparison_icon.png",
+                          label: "Comparison",
+                          dark: false,
+                          onTap: () => Navigator.of(context).pushNamed(R.compare),
+                          height: 110,
+                        ),
+
+                        const SizedBox(height: gap),
+
+                        // Wide tile: Alerts
+                        _DashTile(
+                          icon: "assets/alert_icon.png",
+                          label: "Alerts",
+                          dark: true,
+                          onTap: () => Navigator.of(context).pushNamed(R.duplicateAlert),
+                          height: 110,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const Spacer(),
+
+                  // ===== Bottom nav (frosted) =====
+                  Padding(
+                    padding: EdgeInsets.only(bottom: bottomInset),
+                    child: _FrostNavBar(currentIndex: _current, onTap: _onNavTap),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -159,14 +179,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-// === Dashboard tile ===
-class _DashTile extends StatelessWidget {
+// === Square Dashboard tile (for Camera & Gallery) ===
+class _SquareDashTile extends StatelessWidget {
+  final double size;
   final String icon;
   final String label;
   final bool dark;
   final VoidCallback onTap;
 
-  const _DashTile({
+  const _SquareDashTile({
+    required this.size,
     required this.icon,
     required this.label,
     this.dark = true,
@@ -176,7 +198,74 @@ class _DashTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tile = Container(
-      height: 110,
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white24),
+        color: dark
+            ? const Color.fromARGB(94, 70, 73, 70)
+            : Colors.white.withOpacity(0.14),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          // Increased icon size
+          Image.asset(
+            icon,
+            width: size * 0.65,   // was 0.45
+            height: size * 0.65,  // was 0.45
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) =>
+                const Icon(Icons.image, color: Colors.white70, size: 48),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              fontFamily: AppConst.fontPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return GestureDetector(
+      onTap: onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+          child: tile,
+        ),
+      ),
+    );
+  }
+}
+
+// === Wide Dashboard tile (Comparison & Alerts) ===
+class _DashTile extends StatelessWidget {
+  final String icon;
+  final String label;
+  final bool dark;
+  final double height;
+  final VoidCallback onTap;
+
+  const _DashTile({
+    required this.icon,
+    required this.label,
+    this.dark = true,
+    required this.onTap,
+    this.height = 110,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tile = Container(
+      height: height,
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
@@ -187,13 +276,14 @@ class _DashTile extends StatelessWidget {
       ),
       child: Row(
         children: [
+          // Increased icon size
           Image.asset(
             icon,
-            width: 100,
-            height: 100,
+            width: height * 0.9,   // was height - 10
+            height: height * 0.9,  // was height - 10
             fit: BoxFit.contain,
             errorBuilder: (_, __, ___) =>
-                const Icon(Icons.image, color: Colors.white70, size: 32),
+                const Icon(Icons.image, color: Colors.white70, size: 48),
           ),
           const SizedBox(width: 20),
           Text(

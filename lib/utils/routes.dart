@@ -10,6 +10,8 @@ class R {
   static const changepass = '/changepass';
   static const duplicateAlert = '/duplicateAlert'; 
   static const camera = '/camera'; 
+  static const compare = '/compare'; 
+  static const gallery = '/gallery'; 
  
 
 }

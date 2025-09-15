@@ -1,10 +1,14 @@
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
+import 'package:provider/provider.dart';
+
+import 'package:image_duplication_mobile_ui/state_management/user_provider.dart';
+import 'package:image_duplication_mobile_ui/auth/auth_service.dart';
 import 'package:image_duplication_mobile_ui/utils/colours.dart';
 import 'package:image_duplication_mobile_ui/utils/routes.dart';
 import '../utils/constants.dart';
 import '../utils/strings.dart';
-import 'signup_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -14,9 +18,11 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  // Controllers for TextFields
   final _email = TextEditingController();
   final _password = TextEditingController();
+
+  bool _loading = false;
+  final _auth = AuthService();
 
   @override
   void dispose() {
@@ -25,37 +31,76 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  Future<void> _login(BuildContext context) async {
+    final identifier = _email.text.trim(); // email (AuthService uses 'email')
+    final password = _password.text;
+
+    if (identifier.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter both email and password.')),
+      );
+      return;
+    }
+
+    setState(() => _loading = true);
+    try {
+      // AuthService.login returns raw backend payload; throws on non-200
+      final _ = await _auth.login(identifier, password);
+      if (!mounted) return;
+
+      // Update app state (adjust to your UserProvider API)
+      final userProvider = Provider.of<UserProvider>(context, listen: false);
+      userProvider.login(identifier, password);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Login successful.')),
+      );
+      Navigator.of(context).pushNamedAndRemoveUntil(R.home, (route) => false);
+    } on DioException catch (e) {
+      final code = e.response?.statusCode;
+      final serverMsg = e.response?.data is Map
+          ? (e.response?.data['detail'] ?? e.response?.data['message'])
+          : null;
+      final msg = switch (code) {
+        400 || 401 => serverMsg?.toString() ?? 'Invalid credentials. Please try again.',
+        403 => 'Access denied.',
+        404 => 'Login endpoint not found. Check baseUrl and path.',
+        500 => 'Server error. Please try again later.',
+        _ => 'Login failed. Please retry.',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    final safeCardWidth = AppConst.clampWidth(size.width);
 
     return GestureDetector(
-      onTap: () => FocusScope.of(context).unfocus(), // dismiss keyboard on tap
+      onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
         backgroundColor: AppColours.outerDark,
-        // Keep layout fixed; footer stays down and content won't jump with keyboard
         resizeToAvoidBottomInset: false,
         body: SafeArea(
           child: Stack(
             children: [
-              // Background: Diagonal Green Band
               ClipPath(
                 clipper: _TopLeftGapDiagonalClipper(),
                 child: SizedBox(
                   height: size.height,
                   width: size.width,
-                  child: ColoredBox(color: AppColours.accent),
+                  child: const ColoredBox(color: AppColours.accent),
                 ),
               ),
-
-              // Foreground: Main Content (NO SCROLL)
               Column(
                 children: [
-                  // Top spacing
                   const SizedBox(height: 18),
-
-                  // Header: Logo + Title
                   Padding(
                     padding: AppConst.pagePadding,
                     child: Row(
@@ -79,8 +124,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                     ),
                   ),
-
-                  // ===== Center Block (Title + Form) =====
                   Padding(
                     padding: AppConst.pagePadding.copyWith(top: 0),
                     child: ConstrainedBox(
@@ -102,22 +145,19 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(height: 8),
                           Container(height: 1.5, color: Colors.white24),
                           const SizedBox(height: 18),
-
-                          // Email and Password Fields (wired to controllers)
                           _GlassTextField(
-                            labelText: AppStrings.email,
+                            labelText: 'Email', // updated from 'Username'
                             keyboardType: TextInputType.emailAddress,
-                            suffixIcon: Icons.mail_outline,
+                            suffixIcon: Icons.person_outline,
                             controller: _email,
                           ),
                           const SizedBox(height: 14),
                           _GlassTextField(
-                            labelText: AppStrings.password,
+                            labelText: 'Password',
                             obscureText: true,
                             suffixIcon: Icons.lock_outline,
                             controller: _password,
                           ),
-
                           const SizedBox(height: 8),
                           Align(
                             alignment: Alignment.centerRight,
@@ -139,24 +179,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           ),
-
                           const SizedBox(height: 10),
-
-                          // Login Button
                           _GlassButton(
-                            label: AppStrings.login,
-                            onPressed: () {
-                              // Perform validation/auth here if needed
-                              Navigator.of(context).pushNamedAndRemoveUntil(
-                                R.home,
-                                (route) => false,
-                              );
-                            },
+                            label: _loading ? 'Signing in…' : AppStrings.login,
+                            onPressed: _loading ? null : () => _login(context),
                             filled: true,
+                            isBusy: _loading,
                           ),
-
                           const SizedBox(height: 18),
-
                           Row(
                             children: [
                               Expanded(child: _line()),
@@ -175,8 +205,6 @@ class _LoginScreenState extends State<LoginScreen> {
                             ],
                           ),
                           const SizedBox(height: 14),
-
-                          // Sign up Button
                           _GlassButton(
                             label: AppStrings.needSignUp,
                             filled: false,
@@ -188,11 +216,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ),
-
-                  // Take remaining space so footer stays at bottom
                   const Spacer(),
-
-                  // Footer section fixed at the bottom (transparent)
                   Padding(
                     padding: const EdgeInsets.all(12),
                     child: Center(
@@ -219,7 +243,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                                 const SizedBox(width: 10),
                                 Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: const [
                                     Text(
@@ -240,7 +263,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ),
                                   ],
-                                )
+                                ),
                               ],
                             ),
                             const SizedBox(height: 8),
@@ -279,7 +302,6 @@ class _LogoBox extends StatelessWidget {
   }
 }
 
-// === Diagonal Green Band with Top-Left Gap ===
 class _TopLeftGapDiagonalClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
@@ -296,12 +318,13 @@ class _TopLeftGapDiagonalClipper extends CustomClipper<Path> {
   bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
 }
 
-// === GLASS TEXT FIELD (Independent) ===
-class _GlassTextField extends StatelessWidget {
+/// ====================== UPDATED GLASS TEXT FIELD ===========================
+class _GlassTextField extends StatefulWidget {
   final String labelText;
   final bool obscureText;
   final TextInputType? keyboardType;
   final IconData? suffixIcon;
+
   final TextEditingController? controller;
 
   const _GlassTextField({
@@ -311,6 +334,19 @@ class _GlassTextField extends StatelessWidget {
     this.suffixIcon,
     this.controller,
   });
+
+  @override
+  State<_GlassTextField> createState() => _GlassTextFieldState();
+}
+
+class _GlassTextFieldState extends State<_GlassTextField> {
+  late bool _obscure;
+
+  @override
+  void initState() {
+    super.initState();
+    _obscure = widget.obscureText;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -339,16 +375,16 @@ class _GlassTextField extends StatelessWidget {
             ],
           ),
           child: TextField(
-            controller: controller,
-            obscureText: obscureText,
-            keyboardType: keyboardType,
+            controller: widget.controller,
+            obscureText: _obscure,
+            keyboardType: widget.keyboardType,
             style: const TextStyle(
               color: Colors.white,
               fontFamily: AppConst.fontPrimary,
             ),
             cursorColor: Colors.white70,
             decoration: InputDecoration(
-              hintText: labelText,
+              hintText: widget.labelText,
               hintStyle: const TextStyle(
                 color: Colors.white70,
                 fontFamily: AppConst.fontPrimary,
@@ -356,12 +392,24 @@ class _GlassTextField extends StatelessWidget {
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               border: InputBorder.none,
-              suffixIcon: suffixIcon == null
-                  ? null
-                  : Padding(
-                      padding: const EdgeInsets.only(right: 8.0),
-                      child: Icon(suffixIcon, size: 18, color: Colors.white),
-                    ),
+              suffixIcon: widget.obscureText
+                  ? IconButton(
+                      icon: Icon(
+                        _obscure ? Icons.visibility_off : Icons.visibility,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                      onPressed: () {
+                        setState(() => _obscure = !_obscure);
+                      },
+                    )
+                  : (widget.suffixIcon == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(right: 8.0),
+                          child: Icon(widget.suffixIcon,
+                              size: 18, color: Colors.white),
+                        )),
               suffixIconConstraints:
                   const BoxConstraints(minWidth: 36, minHeight: 36),
             ),
@@ -371,18 +419,20 @@ class _GlassTextField extends StatelessWidget {
     );
   }
 }
+/// ===========================================================================
 
-// === GLASS BUTTON (Independent) ===
 class _GlassButton extends StatefulWidget {
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final bool filled;
+  final bool isBusy;
 
   const _GlassButton({
     super.key,
     required this.label,
     required this.onPressed,
     this.filled = true,
+    this.isBusy = false,
   });
 
   @override
@@ -394,11 +444,15 @@ class _GlassButtonState extends State<_GlassButton> {
 
   @override
   Widget build(BuildContext context) {
+    final canTap = widget.onPressed != null && !widget.isBusy;
+
     return AnimatedScale(
       scale: _pressed ? 0.98 : 1.0,
       duration: const Duration(milliseconds: 120),
       child: GestureDetector(
-        onTapDown: (_) => setState(() => _pressed = true),
+        onTapDown: (_) {
+          if (canTap) setState(() => _pressed = true);
+        },
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
         child: SizedBox(
@@ -437,6 +491,31 @@ class _GlassButtonState extends State<_GlassButton> {
                   ),
                 ),
                 Positioned.fill(
+                  child: IgnorePointer(
+                    ignoring: true,
+                    child: Center(
+                      child: widget.isBusy
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              widget.label,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w400,
+                                fontFamily: AppConst.fontPrimary,
+                                color: Colors.white,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
                   child: TextButton(
                     style: TextButton.styleFrom(
                       backgroundColor: Colors.transparent,
@@ -448,21 +527,8 @@ class _GlassButtonState extends State<_GlassButton> {
                           const Color.fromARGB(255, 27, 27, 27).withOpacity(0.10),
                       padding: EdgeInsets.zero,
                     ),
-                    onPressed: widget.onPressed,
+                    onPressed: canTap ? widget.onPressed : null,
                     child: const SizedBox.shrink(),
-                  ),
-                ),
-                Positioned.fill(
-                  child: Center(
-                    child: Text(
-                      widget.label,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w400,
-                        fontFamily: AppConst.fontPrimary,
-                        color: Colors.white,
-                      ),
-                    ),
                   ),
                 ),
               ],

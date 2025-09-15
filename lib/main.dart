@@ -1,11 +1,18 @@
+// lib/main.dart
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-// Screens
+import 'package:image_duplication_mobile_ui/state_management/user_provider.dart';
+import 'package:image_duplication_mobile_ui/state_management/profile_provider.dart';
+import 'package:image_duplication_mobile_ui/api/api_client.dart'; // ⬅️ import ApiClient
+
 import 'package:image_duplication_mobile_ui/screens/ChangePassword_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/FAQ_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/alerts_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/camera_screen.dart';
+import 'package:image_duplication_mobile_ui/screens/compare_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/forget_password_screen.dart';
+import 'package:image_duplication_mobile_ui/screens/gallery_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/history_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/home_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/profile_screen.dart';
@@ -13,13 +20,32 @@ import 'package:image_duplication_mobile_ui/screens/setting_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/signup_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/login_screen.dart';
 
-// Utils
 import 'package:image_duplication_mobile_ui/utils/colours.dart';
 import 'package:image_duplication_mobile_ui/utils/routes.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const MyApp());
+  runApp(const AppRoot());
+}
+
+class AppRoot extends StatelessWidget {
+  const AppRoot({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<UserProvider>(
+          create: (_) => UserProvider(),
+        ),
+        // ⬇️ PASS THE REQUIRED ARGUMENT
+        ChangeNotifierProvider<ProfileProvider>(
+          create: (_) => ProfileProvider(ApiClient()),
+        ),
+      ],
+      child: const MyApp(),
+    );
+  }
 }
 
 class MyApp extends StatelessWidget {
@@ -36,17 +62,19 @@ class MyApp extends StatelessWidget {
       ),
       initialRoute: R.login,
       routes: {
-        R.home:          (_) => const HomeScreen(),
-        R.profile:       (_) => const ProfileScreen(),
-        R.history:       (_) => const HistoryScreen(),
-        R.settings:      (_) => const SettingsScreen(),
-        R.login:         (_) => const LoginScreen(),
-        R.forget:        (_) => const ForgetPasswordScreen(),
-        R.signup:        (_) => const SignupScreen(),
-        R.faq:           (_) => const FaqScreen(),
-        R.changepass:    (_) => const ChangePasswordScreen(),
-        R.duplicateAlert:(_) => const AlertScreen(),
-        R.camera:        (_) => const CameraPage(),
+        R.login: (_) => const LoginScreen(),
+        R.signup: (_) => const SignupScreen(),
+        R.forget: (_) => const ForgetPasswordScreen(),
+        R.changepass: (_) => const ChangePasswordScreen(),
+        R.faq: (_) => const FaqScreen(),
+        R.home: (_) => const HomeScreen(),
+        R.profile: (_) => const ProfileScreen(),
+        R.settings: (_) => const SettingsScreen(),
+        R.history: (_) => const HistoryScreen(),
+        R.duplicateAlert: (_) => const AlertScreen(),
+        R.camera: (_) => const CameraPage(),
+        R.compare: (_) => const ComparisonScreen(),
+        R.gallery: (_) => const GalleryScreen(),
       },
       onUnknownRoute: (settings) =>
           MaterialPageRoute(builder: (_) => const HomeScreen()),

@@ -16,7 +16,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   File? _image; // Selected image
   final ImagePicker _picker = ImagePicker();
 
-  bool _hasUsablePermission = false; // granted OR limited (iOS)
+  bool _hasUsablePermission = false; // iOS: granted/limited; Android: always true
 
   @override
   void initState() {
@@ -24,7 +24,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     _initPermissionsAndPick(auto: true);
   }
 
-  /// If [auto] is true → pick image immediately after permission check
+  /// If [auto] is true → pick image immediately after permission check.
   Future<void> _initPermissionsAndPick({bool auto = false}) async {
     final ok = await _ensurePhotoPermission();
     if (!ok) {
@@ -32,13 +32,18 @@ class _GalleryScreenState extends State<GalleryScreen> {
       _showPermissionDeniedDialog();
       return;
     }
-    setState(() => _hasUsablePermission = true);
-
+    if (mounted) {
+      setState(() => _hasUsablePermission = true);
+    }
     if (auto) {
       await _pickImage();
     }
   }
 
+  /// Platform-correct permission logic:
+  /// - iOS: request Photos (granted or limited are both usable).
+  /// - Android 13+ (API 33+): no runtime permission is required (system Photo Picker).
+  /// - Android ≤ 32 (optional): request storage if you want a visible permission in Settings.
   Future<bool> _ensurePhotoPermission() async {
     try {
       if (Platform.isIOS) {
@@ -49,34 +54,36 @@ class _GalleryScreenState extends State<GalleryScreen> {
       }
 
       if (Platform.isAndroid) {
-        var status = await Permission.photos.status;
-        if (status.isGranted) return true;
+        // Modern, recommended path:
+        // Android 13+ uses the system Photo Picker → no persistent permission exists.
+        // We simply return true and let image_picker open the picker.
+        return true;
 
-        status = await Permission.photos.request();
-        if (status.isGranted) return true;
-
-        var storage = await Permission.storage.status;
-        if (storage.isGranted) return true;
-
-        storage = await Permission.storage.request();
-        if (storage.isGranted) return true;
-
-        return false;
+        // ---- Optional legacy handling for Android ≤ 12L (API 32−) ----
+        // If you explicitly want a visible “Files and media” permission in Settings,
+        // uncomment the block below AND add READ_EXTERNAL_STORAGE with maxSdkVersion=32
+        // in AndroidManifest.xml. Otherwise, keep the modern behavior above.
+        //
+        // final storage = await Permission.storage.status;
+        // if (storage.isGranted) return true;
+        // final req = await Permission.storage.request();
+        // return req.isGranted;
       }
 
+      // Other platforms (web/desktop): allow by default
       return true;
     } catch (_) {
-      return false;
+      // Fail-open to allow the picker to try; you can tighten if desired.
+      return true;
     }
   }
 
-  bool _isUsablePhotosStatus(PermissionStatus s) {
-    return s.isGranted || s.isLimited;
-  }
+  bool _isUsablePhotosStatus(PermissionStatus s) => s.isGranted || s.isLimited;
 
   Future<void> _pickImage() async {
     final XFile? picked = await _picker.pickImage(source: ImageSource.gallery);
-    if (picked != null && mounted) {
+    if (!mounted) return;
+    if (picked != null) {
       setState(() => _image = File(picked.path));
     }
   }
@@ -87,22 +94,24 @@ class _GalleryScreenState extends State<GalleryScreen> {
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: const Text('Permission Required'),
-        content: const Text(
-          'This feature needs access to your photos.\n'
-          'Please enable Photos permission in Settings.',
+        content: Text(
+          Platform.isIOS
+              ? 'This feature needs access to your Photos. Please enable Photos permission in Settings.'
+              : 'On Android, no persistent “Photos/Media” permission is required. Please try picking an image again.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            child: const Text('OK'),
           ),
-          TextButton(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              await openAppSettings();
-            },
-            child: const Text('Open Settings'),
-          ),
+          if (Platform.isIOS)
+            TextButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await openAppSettings();
+              },
+              child: const Text('Open Settings'),
+            ),
         ],
       ),
     );
@@ -115,6 +124,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       );
       return;
     }
+    // TODO: integrate real upload flow
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Uploading the image...')),
     );
@@ -122,11 +132,16 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isIOS = Platform.isIOS;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text(
           'Gallery',
-          style: TextStyle(fontFamily: 'RAKAS', color: Color.fromARGB(255, 233, 228, 228)),
+          style: TextStyle(
+            fontFamily: 'RAKAS',
+            color: Color.fromARGB(255, 233, 228, 228),
+          ),
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -157,9 +172,17 @@ class _GalleryScreenState extends State<GalleryScreen> {
               ? Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Text('Photos permission is required', style: TextStyle(color: Colors.white, fontSize: 16)),
+                    Text(
+                      isIOS
+                          ? 'Photos permission is required'
+                          : 'Select images using the system photo picker',
+                      style: const TextStyle(color: Colors.white, fontSize: 16),
+                    ),
                     const SizedBox(height: 12),
-                    GlassyButton(onPressed: () => _initPermissionsAndPick(auto: true), text: 'Enable Photos Access'),
+                    GlassyButton(
+                      onPressed: () => _initPermissionsAndPick(auto: true),
+                      text: isIOS ? 'Enable Photos Access' : 'Open Photo Picker',
+                    ),
                   ],
                 )
               : (_image == null
@@ -168,8 +191,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
                       children: [
                         const Text('No image selected', style: TextStyle(color: Colors.white, fontSize: 18)),
                         const SizedBox(height: 20),
-                        // ✅ Keep the button so user can re-open picker
-                        GlassyButton(onPressed: _pickImage, text: 'Pick Image from Gallery'),
+                        // Re-open picker
+                        GlassyButton(onPressed: _pickImage, text: isIOS ? 'Pick from Photos' : 'Pick from Gallery'),
                       ],
                     )
                   : Column(
@@ -189,8 +212,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                           ],
                         ),
                         const SizedBox(height: 20),
-                        // ✅ Re-pick option shown even after selecting
-                        GlassyButton(onPressed: _pickImage, text: 'Pick Another Image'),
+                        GlassyButton(onPressed: _pickImage, text: isIOS ? 'Pick Another Photo' : 'Pick Another Image'),
                       ],
                     )),
         ),

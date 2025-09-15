@@ -20,6 +20,12 @@ dependencies:
   permission_handler: ^11.3.1
   image_picker: ^1.2.0
   photo_manager: ^3.7.1
+  dio: ^5.5.0
+  flutter_secure_storage: ^9.2.2
+  http: ^1.2.2
+  file_picker: ^8.1.2
+  provider: ^6.1.5+1
+  shared_preferences: ^2.5.3
 
 dev_dependencies:
   flutter_test:
@@ -45,6 +51,7 @@ flutter:
     - assets/camera_icon.png
     - assets/alert_icon.png
     - assets/gallery_icon.png
+    - assets/comparison_icon.png
   fonts:
     - family: RAKAS
       fonts:

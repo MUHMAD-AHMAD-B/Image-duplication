@@ -1,46 +1,97 @@
+// lib/screens/alerts_screen.dart
 import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
-import 'package:image_duplication_mobile_ui/utils/colours.dart';
-import 'package:image_duplication_mobile_ui/utils/routes.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
-class AlertScreen extends StatefulWidget {
-  const AlertScreen({super.key});
+// Adjust these imports to your paths
+import '../utils/colours.dart';
+import '../utils/routes.dart';
 
-  @override
-  State<AlertScreen> createState() => _AlertScreenState();
+/// ─────────────────────────────────────────────────────────────────────────
+/// Model
+/// ─────────────────────────────────────────────────────────────────────────
+class AlertItem {
+  AlertItem({
+    required this.id,
+    required this.fileName,
+    required this.mime,
+    required this.sizeBytes,
+    required this.uploadedAt,
+    required this.school,
+    this.bytes,
+    this.isDuplicate = false,
+    this.duplicate,
+  });
+
+  final String id;
+  final String fileName;
+  final String mime;
+  final int sizeBytes;
+  final DateTime uploadedAt;
+  final String school;
+  final Uint8List? bytes;
+  final bool isDuplicate;
+  final AlertItem? duplicate;
+
+  AlertItem copyWith({
+    String? id,
+    String? fileName,
+    String? mime,
+    int? sizeBytes,
+    DateTime? uploadedAt,
+    String? school,
+    Uint8List? bytes,
+    bool? isDuplicate,
+    AlertItem? duplicate,
+  }) {
+    return AlertItem(
+      id: id ?? this.id,
+      fileName: fileName ?? this.fileName,
+      mime: mime ?? this.mime,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      uploadedAt: uploadedAt ?? this.uploadedAt,
+      school: school ?? this.school,
+      bytes: bytes ?? this.bytes,
+      isDuplicate: isDuplicate ?? this.isDuplicate,
+      duplicate: duplicate ?? this.duplicate,
+    );
+  }
 }
 
-class _AlertScreenState extends State<AlertScreen> {
-  String _sortCriteria = 'Date'; // Sort by default
+/// ─────────────────────────────────────────────────────────────────────────
+/// Provider (fast & minimal)
+/// ─────────────────────────────────────────────────────────────────────────
+enum AlertsSort { name, dateAsc, dateDesc }
 
-  // Only show items marked as duplicate
-  final _items = <_AlertItem>[
-    _AlertItem(
+class AlertsProvider extends ChangeNotifier {
+  AlertsProvider({List<AlertItem>? seed}) {
+    if (seed != null) _items.addAll(seed);
+  }
+
+  final List<AlertItem> _items = <AlertItem>[
+    // Seed examples (delete when wiring to backend)
+    AlertItem(
       id: '1',
       fileName: 'Class1.jpg',
-      bytes: null,
       mime: 'image/jpeg',
       sizeBytes: 248734,
       uploadedAt: DateTime.now().subtract(const Duration(hours: 2)),
       school: 'School 1',
       isDuplicate: true,
-      duplicate: _AlertItem(
+      duplicate: AlertItem(
         id: '2',
         fileName: 'Class1_duplicate.jpg',
-        bytes: null,
         mime: 'image/jpeg',
         sizeBytes: 248734,
         uploadedAt: DateTime.now().subtract(const Duration(hours: 2)),
         school: 'School 1',
-        isDuplicate: false,
       ),
     ),
-    _AlertItem(
-      id: '2',
+    AlertItem(
+      id: '3',
       fileName: 'Class2.png',
-      bytes: null,
       mime: 'image/png',
       sizeBytes: 584001,
       uploadedAt: DateTime.now().subtract(const Duration(days: 1)),
@@ -49,41 +100,91 @@ class _AlertScreenState extends State<AlertScreen> {
     ),
   ];
 
-  @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-    final df = DateFormat('dd MMM yyyy • hh:mm a');
+  AlertsSort _sort = AlertsSort.dateAsc;
 
-    // Filter out non-duplicate items and sort by selected criteria
-    final duplicateItems = _items.where((item) => item.isDuplicate).toList();
-    duplicateItems.sort((a, b) {
-      if (_sortCriteria == 'Date') {
-        return a.uploadedAt.compareTo(b.uploadedAt);
-      } else {
-        return b.uploadedAt.compareTo(a.uploadedAt);
+  List<AlertItem> get items => List.unmodifiable(_items);
+  AlertsSort get sort => _sort;
+
+  set sort(AlertsSort s) {
+    if (_sort != s) {
+      _sort = s;
+      notifyListeners();
+    }
+  }
+
+  List<AlertItem> get duplicateItems {
+    final list = _items.where((e) => e.isDuplicate).toList();
+    list.sort((a, b) {
+      switch (_sort) {
+        case AlertsSort.name:
+          return a.fileName.toLowerCase().compareTo(b.fileName.toLowerCase());
+        case AlertsSort.dateDesc:
+          return b.uploadedAt.compareTo(a.uploadedAt);
+        case AlertsSort.dateAsc:
+        default:
+          return a.uploadedAt.compareTo(b.uploadedAt);
       }
     });
+    return list;
+  }
+
+  void deleteById(String id) {
+    _items.removeWhere((e) => e.id == id);
+    notifyListeners();
+  }
+
+  /// Call this from your comparison flow when a duplicate is detected.
+  void reportDuplicate({required AlertItem original, required AlertItem duplicate}) {
+    final marked = original.copyWith(isDuplicate: true, duplicate: duplicate);
+    final idx = _items.indexWhere((e) => e.id == original.id);
+    if (idx >= 0) {
+      _items[idx] = marked;
+    } else {
+      _items.add(marked);
+    }
+    notifyListeners();
+  }
+
+  /// For future: reload from backend.
+  Future<void> reload() async {
+    // noop/demo
+    await Future.delayed(const Duration(milliseconds: 300));
+    notifyListeners();
+  }
+}
+
+/// ─────────────────────────────────────────────────────────────────────────
+/// Screen
+/// ─────────────────────────────────────────────────────────────────────────
+class AlertScreen extends StatelessWidget {
+  const AlertScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<AlertsProvider>();
+    final size = MediaQuery.of(context).size;
+    final df = DateFormat('dd MMM yyyy • hh:mm a');
+    final duplicates = store.duplicateItems;
 
     return Scaffold(
       backgroundColor: AppColours.outerDark,
       body: Center(
         child: Container(
-          width: size.width, // Full screen width using MediaQuery
-          height: size.height, // Full screen height using MediaQuery
+          width: size.width,
+          height: size.height,
           decoration: BoxDecoration(
             color: AppColours.innerDark,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Stack(
             children: [
-              // Diagonal accent
               ClipPath(
                 clipper: _TopLeftGapDiagonalClipperAlert(),
                 child: Container(color: AppColours.accent),
               ),
               Column(
                 children: [
-                  // Header with sort options and back button
+                  // Header
                   Padding(
                     padding: const EdgeInsets.fromLTRB(10, 16, 20, 0),
                     child: Row(
@@ -91,7 +192,12 @@ class _AlertScreenState extends State<AlertScreen> {
                       children: [
                         IconButton(
                           onPressed: () {
-                            Navigator.of(context).pushNamed(R.home);
+                            // Pop if possible, otherwise route to home
+                            if (Navigator.of(context).canPop()) {
+                              Navigator.of(context).pop();
+                            } else {
+                              Navigator.of(context).pushNamed(R.home);
+                            }
                           },
                           icon: const Icon(Icons.arrow_back, color: Colors.white),
                         ),
@@ -106,61 +212,67 @@ class _AlertScreenState extends State<AlertScreen> {
                             ),
                           ),
                         ),
-                        Row(
-                          children: [
-                            PopupMenuButton<String>(
-                              onSelected: (String selected) {
-                                setState(() {
-                                  _sortCriteria = selected;
-                                });
-                              },
-                              icon: Icon(
-                                Icons.sort,
-                                color: AppColours.white, // Button icon color
+                        PopupMenuButton<String>(
+                          onSelected: (String selected) {
+                            switch (selected) {
+                              case 'Name':
+                                store.sort = AlertsSort.name;
+                                break;
+                              case 'Newest':
+                                store.sort = AlertsSort.dateDesc;
+                                break;
+                              case 'Date':
+                              default:
+                                store.sort = AlertsSort.dateAsc;
+                                break;
+                            }
+                          },
+                          icon: const Icon(Icons.sort, color: Colors.white),
+                          color: AppColours.innerDark,
+                          itemBuilder: (BuildContext context) {
+                            return const [
+                              PopupMenuItem<String>(
+                                value: 'Name',
+                                child: Text('Sort by Name', style: TextStyle(color: Colors.white)),
                               ),
-                              color: AppColours.innerDark, // Dropdown background color
-                              itemBuilder: (BuildContext context) {
-                                return ['Name', 'Date', 'Newest'].map((String value) {
-                                  return PopupMenuItem<String>(
-                                    value: value,
-                                    child: Text('Sort by $value', style: TextStyle(color: Colors.white)),
-                                  );
-                                }).toList();
-                              },
-                            ),
-                          ],
+                              PopupMenuItem<String>(
+                                value: 'Date',
+                                child: Text('Sort by Date', style: TextStyle(color: Colors.white)),
+                              ),
+                              PopupMenuItem<String>(
+                                value: 'Newest',
+                                child: Text('Sort by Newest', style: TextStyle(color: Colors.white)),
+                              ),
+                            ];
+                          },
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 8),
-                  // List with duplicates marked
+                  // List
                   Expanded(
                     child: RefreshIndicator(
                       color: Colors.white,
                       backgroundColor: AppColours.innerDark,
-                      onRefresh: () async {
-                        await Future.delayed(const Duration(milliseconds: 700));
-                        setState(() {});
-                      },
+                      onRefresh: () => context.read<AlertsProvider>().reload(),
                       child: ListView.separated(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        itemCount: duplicateItems.length,
+                        itemCount: duplicates.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 12),
                         itemBuilder: (context, index) {
-                          final it = duplicateItems[index];
+                          final it = duplicates[index];
                           return _AlertTile(
                             item: it,
                             dateText: df.format(it.uploadedAt),
-                            onPreviewTap: () => _openFullScreen(it),
-                            onTap: () => setState(() => it.expanded = !it.expanded),
+                            onPreviewTap: () => _openFullScreen(context, it),
+                            onTap: () {}, // hook expand if needed
                             onMenu: (sel) {
-                              if (sel == 'open') _openFullScreen(it);
+                              if (sel == 'open') _openFullScreen(context, it);
                               if (sel == 'delete') {
-                                setState(() => duplicateItems.removeAt(index));
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Deleted')),
-                                );
+                                context.read<AlertsProvider>().deleteById(it.id);
+                                ScaffoldMessenger.of(context)
+                                    .showSnackBar(const SnackBar(content: Text('Deleted')));
                               }
                             },
                           );
@@ -168,7 +280,7 @@ class _AlertScreenState extends State<AlertScreen> {
                       ),
                     ),
                   ),
-                  // Footer - Punjab Government Text and Logo
+                  // Footer
                   Center(
                     child: IntrinsicWidth(
                       child: Column(
@@ -185,17 +297,17 @@ class _AlertScreenState extends State<AlertScreen> {
                                 width: 60,
                                 height: 60,
                                 fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) => const Icon(Icons.eco_outlined, color: Colors.white70, size: 32),
+                                errorBuilder: (_, __, ___) =>
+                                    const Icon(Icons.eco_outlined, color: Colors.white70, size: 32),
                               ),
                               const SizedBox(width: 10),
                               Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: const [
                                   Text(
                                     'Govt. of Punjab',
                                     style: TextStyle(
-                                      color: Color.fromARGB(255, 239, 235, 235),
+                                      color: Color(0xFFEFEBEA),
                                       fontSize: 22,
                                       fontFamily: 'Roboto',
                                     ),
@@ -227,8 +339,7 @@ class _AlertScreenState extends State<AlertScreen> {
     );
   }
 
-  void _openFullScreen(_AlertItem it) {
-    // Open full-screen image preview
+  void _openFullScreen(BuildContext context, AlertItem it) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.6),
@@ -240,18 +351,41 @@ class _AlertScreenState extends State<AlertScreen> {
           child: Stack(
             children: [
               BackdropFilter(filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12), child: const SizedBox.expand()),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.08),
-                  border: Border.all(color: Colors.white24),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: AspectRatio(
-                  aspectRatio: 3 / 4,
-                  child: it.bytes != null
-                      ? Image.memory(it.bytes!, fit: BoxFit.contain)
-                      : const Center(child: Icon(Icons.image, color: Colors.white70, size: 64)),
+              Align(
+                alignment: Alignment.center,
+                child: SingleChildScrollView(
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.08),
+                      border: Border.all(color: Colors.white24),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Original Image: ${it.fileName}',
+                            style: const TextStyle(color: Colors.white, fontSize: 16)),
+                        AspectRatio(
+                          aspectRatio: 3 / 4,
+                          child: it.bytes != null
+                              ? Image.memory(it.bytes!, fit: BoxFit.contain)
+                              : const Center(child: Icon(Icons.image, color: Colors.white70, size: 64)),
+                        ),
+                        const SizedBox(height: 16),
+                        if (it.duplicate != null) ...[
+                          Text('Duplicate Image: ${it.duplicate!.fileName}',
+                              style: const TextStyle(color: Colors.white, fontSize: 16)),
+                          AspectRatio(
+                            aspectRatio: 3 / 4,
+                            child: it.duplicate!.bytes != null
+                                ? Image.memory(it.duplicate!.bytes!, fit: BoxFit.contain)
+                                : const Center(child: Icon(Icons.image, color: Colors.white70, size: 64)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
               Positioned(
@@ -270,31 +404,9 @@ class _AlertScreenState extends State<AlertScreen> {
   }
 }
 
-class _AlertItem {
-  _AlertItem({
-    required this.id,
-    required this.fileName,
-    required this.mime,
-    required this.sizeBytes,
-    required this.uploadedAt,
-    required this.school,
-    this.bytes,
-    this.isDuplicate = false,
-    this.duplicate, // New field for duplicate image
-  });
-
-  final String id;
-  final String fileName;
-  final String mime;
-  final int sizeBytes;
-  final DateTime uploadedAt;
-  final String school;
-  final Uint8List? bytes;
-  final bool isDuplicate;
-  final _AlertItem? duplicate; // Store duplicate details (if any)
-  bool expanded = false;
-}
-
+/// ─────────────────────────────────────────────────────────────────────────
+/// Tiles & utilities
+/// ─────────────────────────────────────────────────────────────────────────
 class _AlertTile extends StatelessWidget {
   const _AlertTile({
     required this.item,
@@ -304,7 +416,7 @@ class _AlertTile extends StatelessWidget {
     required this.onMenu,
   });
 
-  final _AlertItem item;
+  final AlertItem item;
   final String dateText;
   final VoidCallback onTap;
   final VoidCallback onPreviewTap;
@@ -344,7 +456,7 @@ class _AlertTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    // File Info
+                    // Info
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -355,7 +467,7 @@ class _AlertTile extends StatelessWidget {
                               style: const TextStyle(color: Colors.white, fontSize: 15)),
                           const SizedBox(height: 2),
                           Text(
-                            '$dateText • ${item.mime} • ${kb} KB',
+                            '$dateText • ${item.mime} • $kb KB',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(color: Colors.white70, fontSize: 12),
@@ -364,7 +476,7 @@ class _AlertTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // More Options Menu
+                    // Menu
                     PopupMenuButton<String>(
                       color: const Color(0xFF2A2F2B),
                       onSelected: onMenu,
@@ -376,15 +488,20 @@ class _AlertTile extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (item.duplicate != null) ...[ 
+                if (item.duplicate != null) ...[
                   const SizedBox(height: 8),
-                  // Display duplicate image details when available
                   Row(
                     children: [
                       const Text("Duplicate found!", style: TextStyle(color: Colors.white70, fontSize: 14)),
-                      IconButton(
-                        onPressed: () => _openDuplicateImages(context, item),
-                        icon: const Icon(Icons.open_in_new, color: Colors.white),
+                      const SizedBox(width: 6),
+                      TextButton.icon(
+                        onPressed: onPreviewTap,
+                        icon: const Icon(Icons.open_in_new, color: Colors.white, size: 18),
+                        label: const Text('View', style: TextStyle(color: Colors.white)),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        ),
                       ),
                     ],
                   ),
@@ -396,77 +513,17 @@ class _AlertTile extends StatelessWidget {
       ),
     );
   }
-
-  void _openDuplicateImages(BuildContext context, _AlertItem item) {
-    // Open duplicate images full-screen with their details
-    showDialog(
-      context: context,
-      barrierColor: Colors.black.withOpacity(0.6),
-      builder: (_) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.all(16),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Stack(
-            children: [
-              BackdropFilter(filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12), child: const SizedBox.expand()),
-              SingleChildScrollView(
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.08),
-                    border: Border.all(color: Colors.white24),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    children: [
-                      Text('Original Image: ${item.fileName}', style: const TextStyle(color: Colors.white, fontSize: 16)),
-                      AspectRatio(
-                        aspectRatio: 3 / 4,
-                        child: item.bytes != null
-                            ? Image.memory(item.bytes!, fit: BoxFit.contain)
-                            : const Center(child: Icon(Icons.image, color: Colors.white70, size: 64)),
-                      ),
-                      const SizedBox(height: 16),
-                      if (item.duplicate != null) ...[
-                        Text('Duplicate Image: ${item.duplicate!.fileName}', style: const TextStyle(color: Colors.white, fontSize: 16)),
-                        AspectRatio(
-                          aspectRatio: 3 / 4,
-                          child: item.duplicate!.bytes != null
-                              ? Image.memory(item.duplicate!.bytes!, fit: BoxFit.contain)
-                              : const Center(child: Icon(Icons.image, color: Colors.white70, size: 64)),
-                        ),
-                      ],
-                      const SizedBox(height: 16),
-                      Positioned(
-                        top: 6,
-                        right: 6,
-                        child: IconButton(
-                          onPressed: () => Navigator.pop(context),
-                          icon: const Icon(Icons.close_rounded, color: Colors.white),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _TopLeftGapDiagonalClipperAlert extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
     final path = Path();
-    path.moveTo(size.width * 0.89, 0);  // Move to the top-left corner
-    path.lineTo(size.width, 0);         // Draw a line to the top-right corner
-    path.lineTo(size.width * 0.89, size.height);  // Line down to bottom-right
-    path.lineTo(-20, size.height);        // Draw line to bottom-left
-    path.close();  // Close the path
+    path.moveTo(size.width * 0.89, 0);
+    path.lineTo(size.width, 0);
+    path.lineTo(size.width * 0.89, size.height);
+    path.lineTo(-20, size.height);
+    path.close();
     return path;
   }
 
