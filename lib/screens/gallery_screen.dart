@@ -1,13 +1,18 @@
+// lib/screens/gallery_screen.dart
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'package:image_duplication_mobile_ui/state_management/user_provider.dart';
+import 'package:image_duplication_mobile_ui/api/api_client.dart';
+import 'package:image_duplication_mobile_ui/utils/routes.dart';
+import 'package:image_duplication_mobile_ui/api/api_result.dart';
+
 class GalleryScreen extends StatefulWidget {
   const GalleryScreen({super.key});
-
   @override
   State<GalleryScreen> createState() => _GalleryScreenState();
 }
@@ -17,6 +22,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   final ImagePicker _picker = ImagePicker();
 
   bool _hasUsablePermission = false; // iOS: granted/limited; Android: always true
+  bool _uploading = false;
 
   @override
   void initState() {
@@ -43,7 +49,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   /// Platform-correct permission logic:
   /// - iOS: request Photos (granted or limited are both usable).
   /// - Android 13+ (API 33+): no runtime permission is required (system Photo Picker).
-  /// - Android ≤ 32 (optional): request storage if you want a visible permission in Settings.
+  /// - Android ≤ 32: optional storage permission (kept disabled by default).
   Future<bool> _ensurePhotoPermission() async {
     try {
       if (Platform.isIOS) {
@@ -52,28 +58,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
         final req = await Permission.photos.request();
         return _isUsablePhotosStatus(req);
       }
-
       if (Platform.isAndroid) {
-        // Modern, recommended path:
-        // Android 13+ uses the system Photo Picker → no persistent permission exists.
-        // We simply return true and let image_picker open the picker.
+        // Android 13+ uses system photo picker; image_picker handles it.
         return true;
-
-        // ---- Optional legacy handling for Android ≤ 12L (API 32−) ----
-        // If you explicitly want a visible “Files and media” permission in Settings,
-        // uncomment the block below AND add READ_EXTERNAL_STORAGE with maxSdkVersion=32
-        // in AndroidManifest.xml. Otherwise, keep the modern behavior above.
-        //
-        // final storage = await Permission.storage.status;
-        // if (storage.isGranted) return true;
-        // final req = await Permission.storage.request();
-        // return req.isGranted;
       }
-
-      // Other platforms (web/desktop): allow by default
       return true;
     } catch (_) {
-      // Fail-open to allow the picker to try; you can tighten if desired.
       return true;
     }
   }
@@ -117,17 +107,89 @@ class _GalleryScreenState extends State<GalleryScreen> {
     );
   }
 
-  void _uploadImage() {
+  Future<int?> _askAttendance() async {
+    final ctrl = TextEditingController(text: '0');
+    return showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Enter Expected Attendance'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(hintText: 'e.g., 30'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () {
+              final v = int.tryParse(ctrl.text.trim());
+              Navigator.pop(ctx, v);
+            },
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _uploadImage() async {
     if (_image == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No image selected')),
       );
       return;
     }
-    // TODO: integrate real upload flow
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Uploading the image...')),
-    );
+
+    final attendance = await _askAttendance();
+    if (attendance == null) return;
+
+    setState(() => _uploading = true);
+    try {
+      final userProv = context.read<UserProvider>();
+      final int userId = userProv.userId ?? 1; // ensure non-null int (fallback 1)
+
+      final token = userProv.profileData?['token'] as String?; // if you store token
+
+      final api = ApiClient();
+      if (token != null && token.isNotEmpty) {
+        api.setAuthToken(token);
+      }
+
+      final result = await api.uploadImage(
+        imageFile: _image!,
+        attendance: attendance,
+        userId: userId, // now guaranteed int
+      );
+
+      if (result is ApiOk) {
+        setState(() => _image = null);
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Image uploaded successfully')),
+        );
+
+        // Navigate to History; it will auto-load recent images for this user.
+        Navigator.pushNamed(context, R.history);
+      } else if (result is ApiErr) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result.message ?? 'Upload failed')),
+        );
+      } else {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unexpected response')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Upload error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
   }
 
   @override
@@ -191,7 +253,6 @@ class _GalleryScreenState extends State<GalleryScreen> {
                       children: [
                         const Text('No image selected', style: TextStyle(color: Colors.white, fontSize: 18)),
                         const SizedBox(height: 20),
-                        // Re-open picker
                         GlassyButton(onPressed: _pickImage, text: isIOS ? 'Pick from Photos' : 'Pick from Gallery'),
                       ],
                     )
@@ -204,15 +265,15 @@ class _GalleryScreenState extends State<GalleryScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             GlassyButton(
-                              onPressed: () => setState(() => _image = null),
-                              text: 'Cancel',
+                              onPressed: _uploading ? () {} : () => setState(() => _image = null),
+                              text: _uploading ? 'Please wait...' : 'Cancel',
                             ),
                             const SizedBox(width: 16),
-                            GlassyButton(onPressed: _uploadImage, text: 'Upload'),
+                            GlassyButton(onPressed: _uploading ? () {} : _uploadImage, text: _uploading ? 'Uploading...' : 'Upload'),
                           ],
                         ),
                         const SizedBox(height: 20),
-                        GlassyButton(onPressed: _pickImage, text: isIOS ? 'Pick Another Photo' : 'Pick Another Image'),
+                        GlassyButton(onPressed: _uploading ? () {} : _pickImage, text: isIOS ? 'Pick Another Photo' : 'Pick Another Image'),
                       ],
                     )),
         ),

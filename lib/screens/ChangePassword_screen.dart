@@ -1,5 +1,11 @@
+// lib/screens/change_password_screen.dart
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../api/api_client.dart';
+import '../api/api_result.dart';
+import '../state_management/user_provider.dart';
 import '../utils/colours.dart';
 import '../utils/constants.dart';
 import '../utils/strings.dart';
@@ -19,6 +25,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   bool _showOld = false;
   bool _showNew = false;
   bool _showConfirm = false;
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -28,13 +35,16 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     super.dispose();
   }
 
-  void _handleChangePassword() {
+  Future<void> _handleChangePassword() async {
+    if (_submitting) return;
+
     final oldPw = _oldCtrl.text.trim();
     final newPw = _newCtrl.text.trim();
     final confirmPw = _confirmCtrl.text.trim();
 
     String? error;
 
+    // 🔒 Your validation block (kept exactly as requested)
     if (oldPw.isEmpty || newPw.isEmpty || confirmPw.isEmpty) {
       error = "Please fill all fields.";
     } else if (newPw.length < 8) {
@@ -48,20 +58,56 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     }
 
     if (error != null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+
+    // 👇 Fetch email automatically from UserProvider
+    final userEmail = context.read<UserProvider>().email;
+    if (userEmail == null || userEmail.isEmpty) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error)),
+        const SnackBar(content: Text("User email not found. Please login again.")),
       );
       return;
     }
 
-    // TODO: integrate with your auth backend / Firebase:
-    // await FirebaseAuth.instance.currentUser!.updatePassword(newPw);
+    setState(() => _submitting = true);
+    try {
+      final api = context.read<ApiClient>();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Password changed successfully!")),
-    );
+      // Prefer using ApiClient.changePassword(...) if you added it.
+      final res = await api.changePassword(
+        email: userEmail,
+        oldPassword: oldPw,
+        newPassword: newPw,
+      );
 
-    Navigator.of(context).pop(); // go back after success
+      if (!mounted) return;
+
+      if (res is ApiOk) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Password changed successfully.")),
+        );
+        Navigator.of(context).pop();
+      } else if (res is ApiErr) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(res.message ?? "Failed to change password.")),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Unexpected response.")),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Error: $e")),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -73,8 +119,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       body: SafeArea(
         child: Center(
           child: Container(
-            width: size.width, // Full screen width
-            height: size.height, // Full screen height
+            width: size.width,
+            height: size.height,
             decoration: BoxDecoration(
               color: AppColours.innerDark,
               borderRadius: BorderRadius.circular(8),
@@ -94,7 +140,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
-                              // top-left logo
+                              // Top-left logo
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.start,
                                 children: [
@@ -113,7 +159,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                               ),
                               const SizedBox(height: 70),
 
-                              // title
+                              // Title
                               const Text(
                                 "Change Password",
                                 style: TextStyle(
@@ -125,7 +171,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                               ),
                               const SizedBox(height: 14),
 
-                              // glass panel
+                              // Glass panel
                               Center(
                                 child: ConstrainedBox(
                                   constraints: const BoxConstraints(maxWidth: 300),
@@ -179,19 +225,19 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                                         const SizedBox(height: 14),
 
                                         _GlassButtonCP(
-                                          label: "Change Password",
+                                          label: _submitting ? "Please wait..." : "Change Password",
                                           filled: true,
                                           fontFamily: AppConst.fontPrimary,
-                                          onPressed: _handleChangePassword,
+                                          onPressed: _submitting ? () {} : _handleChangePassword,
                                         ),
                                         const SizedBox(height: 12),
 
                                         GestureDetector(
-                                          onTap: () => Navigator.of(context).pop(),
-                                          child: const Text(
+                                          onTap: _submitting ? null : () => Navigator.of(context).pop(),
+                                          child: Text(
                                             "Back",
                                             style: TextStyle(
-                                              color: Colors.white70,
+                                              color: _submitting ? Colors.white24 : Colors.white70,
                                               fontSize: 13,
                                               fontWeight: FontWeight.w400,
                                               fontFamily: AppConst.fontPrimary,
@@ -209,7 +255,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       ),
                     ),
 
-                    // footer with emblem + text (same as your screen)
+                    // Footer
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12, top: 4),
                       child: Column(
@@ -233,9 +279,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                                 ),
                               ),
                               const SizedBox(width: 10),
-                              Column(
+                              const Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
-                                children: const [
+                                children: [
                                   Text(
                                     AppStrings.govOf,
                                     style: TextStyle(
@@ -272,7 +318,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   }
 }
 
-// ===== Helpers (CP variants to avoid name clashes with your existing private widgets) =====
+// ===== Helpers (same style you used) =====
 
 class _TopLeftGapDiagonalClipperCP extends CustomClipper<Path> {
   @override

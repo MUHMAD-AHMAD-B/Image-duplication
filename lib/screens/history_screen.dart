@@ -1,57 +1,64 @@
 import 'dart:ui' show ImageFilter;
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:image_duplication_mobile_ui/utils/colours.dart';
-import 'package:image_duplication_mobile_ui/utils/routes.dart';
+import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 
-class HistoryScreen extends StatefulWidget {
+import 'package:image_duplication_mobile_ui/utils/colours.dart';
+import 'package:image_duplication_mobile_ui/utils/routes.dart';
+
+import 'package:image_duplication_mobile_ui/state_management/user_provider.dart';
+import 'package:image_duplication_mobile_ui/state_management/history_provider.dart';
+import 'package:image_duplication_mobile_ui/api/api_client.dart';
+import 'package:image_duplication_mobile_ui/api/apis.dart';
+
+class HistoryScreen extends StatelessWidget {
   const HistoryScreen({super.key});
 
   @override
-  State<HistoryScreen> createState() => _HistoryScreenState();
+  Widget build(BuildContext context) {
+    final userId = context.select<UserProvider, int?>((u) => u.userId) ?? 0;
+
+    return ChangeNotifierProvider<HistoryProvider>(
+      create: (_) {
+        final p = HistoryProvider(api: ApiClient(), userId: userId);
+        p.load();
+        return p;
+      },
+      child: const _HistoryView(),
+    );
+  }
 }
 
-class _HistoryScreenState extends State<HistoryScreen> {
-  int _current = 1; // History tab
-  String _sortCriteria = 'Name'; // Sort by default
-  final _items = <_HistoryItem>[
-    _HistoryItem(
-      id: '1',
-      fileName: 'Class1.jpg',
-      bytes: null,
-      mime: 'image/jpeg',
-      sizeBytes: 248734,
-      uploadedAt: DateTime.now().subtract(const Duration(hours: 2, minutes: 11)),
-      school: 'School 1',
-    ),
-    _HistoryItem(
-      id: '2',
-      fileName: 'class2.png',
-      bytes: null,
-      mime: 'image/png',
-      sizeBytes: 584001,
-      uploadedAt: DateTime.now().subtract(const Duration(days: 1, hours: 3)),
-      school: 'School 2',
-    ),
-    _HistoryItem(
-      id: '3',
-      fileName: 'class 3.jpg',
-      bytes: null,
-      mime: 'image/jpeg',
-      sizeBytes: 742992,
-      uploadedAt: DateTime.now().subtract(const Duration(days: 3, minutes: 17)),
-      school: 'School 3',
-    ),
-  ];
+class _HistoryView extends StatefulWidget {
+  const _HistoryView({super.key});
+
+  @override
+  State<_HistoryView> createState() => _HistoryViewState();
+}
+
+class _HistoryViewState extends State<_HistoryView> {
+  int _current = 1; // history tab
+  final df = DateFormat('dd MMM yyyy • hh:mm a');
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final args = ModalRoute.of(context)?.settings.arguments;
+    if (args is Map && args['refresh'] == true) {
+      Future.microtask(() => context.read<HistoryProvider>().load(force: true));
+    }
+  }
+
+  Future<bool> _handleBack() async {
+    Navigator.of(context).pushNamedAndRemoveUntil(R.home, (route) => false);
+    return false;
+  }
 
   void _onNavTap(int i) {
     if (i == _current) return;
     setState(() => _current = i);
     if (i == 0) {
       Navigator.of(context).pushNamedAndRemoveUntil(R.home, (r) => false);
-    } else if (i == 1) {
-      // already here
     } else if (i == 2) {
       Navigator.pushReplacementNamed(context, R.settings);
     } else if (i == 3) {
@@ -59,144 +66,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
-  Future<bool> _handleBack() async {
-    Navigator.of(context).pushNamedAndRemoveUntil(R.home, (route) => false);
-    return false; // prevent default pop
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size; // Get full screen size
-    final df = DateFormat('dd MMM yyyy • hh:mm a');
-
-    // Sort items based on selected criteria
-    _items.sort((a, b) {
-      if (_sortCriteria == 'Name') {
-        return a.fileName.compareTo(b.fileName);
-      } else if (_sortCriteria == 'Date') {
-        return a.uploadedAt.compareTo(b.uploadedAt);
-      } else {
-        return b.uploadedAt.compareTo(a.uploadedAt);
-      }
-    });
-
-    return WillPopScope(
-      onWillPop: _handleBack,
-      child: Scaffold(
-        backgroundColor: AppColours.outerDark,
-        body: SafeArea(
-          child: Center(
-            child: Container(
-              width: size.width, // Full screen width
-              height: size.height, // Full screen height
-              decoration: BoxDecoration(
-                color: AppColours.innerDark,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Stack(
-                children: [
-                  // Diagonal accent
-                  ClipPath(
-                    clipper: _TopLeftGapDiagonalClipperHistory(),
-                    child: Container(color: AppColours.accent),
-                  ),
-                  Column(
-                    children: [
-                      // ===== Header =====
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            const SizedBox(width: 6),
-                            const Expanded(
-                              child: Text(
-                                'HISTORY',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                  fontFamily: 'Rakkas', // Heading font
-                                ),
-                              ),
-                            ),
-                            PopupMenuButton<String>(
-                              onSelected: (String selected) {
-                                setState(() {
-                                  _sortCriteria = selected;
-                                });
-                              },
-                              icon: Icon(Icons.sort, color: AppColours.white),
-                              color: AppColours.innerDark,
-                              itemBuilder: (BuildContext context) {
-                                return ['Name', 'Date', 'Newest'].map((String value) {
-                                  return PopupMenuItem<String>(
-                                    value: value,
-                                    child: Text('Sort by $value', style: const TextStyle(color: Colors.white)),
-                                  );
-                                }).toList();
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-
-                      // ===== List =====
-                      Expanded(
-                        child: RefreshIndicator(
-                          color: Colors.white,
-                          backgroundColor: AppColours.innerDark,
-                          onRefresh: () async {
-                            // Hook your API refresh/pagination here
-                            await Future.delayed(const Duration(milliseconds: 700));
-                            setState(() {});
-                          },
-                          child: ListView.separated(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            itemCount: _items.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 12),
-                            itemBuilder: (context, index) {
-                              final it = _items[index];
-                              return _HistoryGlassTile(
-                                item: it,
-                                dateText: df.format(it.uploadedAt),
-                                onPreviewTap: () => _openFullScreen(it),
-                                onTap: () => setState(() => it.expanded = !it.expanded),
-                                onMenu: (sel) {
-                                  if (sel == 'open') _openFullScreen(it);
-                                  if (sel == 'delete') {
-                                    setState(() => _items.removeAt(index));
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Deleted')),
-                                    );
-                                  }
-                                  if (sel == 'share') {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Share coming soon')),
-                                    );
-                                  }
-                                },
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-
-                      // ===== Bottom nav (shared look) =====
-                      _FrostNavBarHistory(currentIndex: _current, onTap: _onNavTap),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _openFullScreen(_HistoryItem it) {
+  void _openFullScreen(HistoryItem it) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.6),
@@ -207,7 +77,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
           borderRadius: BorderRadius.circular(16),
           child: Stack(
             children: [
-              BackdropFilter(filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12), child: const SizedBox.expand()),
+              BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: const SizedBox.expand(),
+              ),
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
@@ -217,8 +90,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 ),
                 child: AspectRatio(
                   aspectRatio: 3 / 4,
-                  child: it.bytes != null
-                      ? Image.memory(it.bytes!, fit: BoxFit.contain)
+                  child: _hasRenderable(it)
+                      ? _netImg(_resolveImageUrl(it), fit: BoxFit.contain)
                       : const Center(child: Icon(Icons.image, color: Colors.white70, size: 64)),
                 ),
               ),
@@ -236,34 +109,206 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final p = context.watch<HistoryProvider>();
+
+    return WillPopScope(
+      onWillPop: _handleBack,
+      child: Scaffold(
+        backgroundColor: AppColours.outerDark,
+        body: SafeArea(
+          child: Center(
+            child: Container(
+              width: size.width,
+              height: size.height,
+              decoration: BoxDecoration(
+                color: AppColours.innerDark,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Stack(
+                children: [
+                  ClipPath(
+                    clipper: _TopLeftGapDiagonalClipperHistory(),
+                    child: Container(color: AppColours.accent),
+                  ),
+                  Column(
+                    children: [
+                      // Header
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            const SizedBox(width: 6),
+                            const Expanded(
+                              child: Text(
+                                'HISTORY',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  fontFamily: 'Rakkas',
+                                ),
+                              ),
+                            ),
+                            PopupMenuButton<String>(
+                              onSelected: (String selected) => p.sortCriteria = selected,
+                              icon: const Icon(Icons.sort, color: Colors.white),
+                              color: AppColours.innerDark,
+                              itemBuilder: (BuildContext context) {
+                                return ['Name', 'Date', 'Newest']
+                                    .map((value) => PopupMenuItem(
+                                          value: value,
+                                          child: Text(
+                                            'Sort by $value',
+                                            style: const TextStyle(color: Colors.white),
+                                          ),
+                                        ))
+                                    .toList();
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Body
+                      Expanded(
+                        child: RefreshIndicator(
+                          color: Colors.white,
+                          backgroundColor: AppColours.innerDark,
+                          onRefresh: () => context.read<HistoryProvider>().load(force: true),
+                          child: Builder(
+                            builder: (_) {
+                              if (p.loading && p.items.isEmpty) {
+                                return const _CenteredProgress();
+                              }
+                              if (p.errorMessage != null && p.items.isEmpty) {
+                                return _ErrorView(
+                                  message: p.errorMessage!,
+                                  onRetry: () => p.load(force: true),
+                                );
+                              }
+                              if (p.items.isEmpty) {
+                                return const _EmptyView();
+                              }
+                              return ListView.separated(
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                itemCount: p.items.length,
+                                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                                itemBuilder: (context, index) {
+                                  final it = p.items[index];
+                                  final localText = df.format(it.uploadedAt.toLocal());
+
+                                  return _HistoryGlassTile(
+                                    item: it,
+                                    dateText: localText,
+                                    onPreviewTap: () => _openFullScreen(it),
+                                    onTap: () => setState(() => it.expanded = !it.expanded),
+                                    onMenu: (sel) async {
+                                      if (sel == 'open') _openFullScreen(it);
+                                      if (sel == 'delete') {
+                                        p.removeAt(index);
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Deleted (local)')),
+                                        );
+                                      }
+                                      if (sel == 'share') {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Share coming soon')),
+                                        );
+                                      }
+                                    },
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+
+                      // Nav
+                      _FrostNavBarHistory(currentIndex: _current, onTap: _onNavTap),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-// ====== DATA MODEL ======
-class _HistoryItem {
-  _HistoryItem({
-    required this.id,
-    required this.fileName,
-    required this.mime,
-    required this.sizeBytes,
-    required this.uploadedAt,
-    required this.school,
-    this.bytes,
-    this.meta,
-  });
+/// ===== URL + image helpers (trust `image_file`) =====
 
-  final String id;
-  final String fileName;
-  final String mime;
-  final int sizeBytes;
-  final DateTime uploadedAt;
-  final String school;
-  final Map<String, dynamic>? meta;
-  final Uint8List? bytes;
-
-  bool expanded = false;
+bool _hasRenderable(HistoryItem it) {
+  final raw = (it.imageUrl ?? '').trim();
+  // We need at least a path with a slash (server gives `/images/...`)
+  return raw.isNotEmpty && raw.contains('/');
 }
 
-// ====== TILE WIDGET ======
+String _resolveImageUrl(HistoryItem it) {
+  // Prefer server-provided `imageUrl` (may be absolute or relative)
+  String raw = (it.imageUrl ?? '').trim();
+  if (raw.isEmpty) return '';
+
+  // 1) Absolute → return as-is (do NOT de-dupe "/images/images/")
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return _normalizeAbsolute(raw);
+  }
+
+  // 2) Ensure leading slash for relative paths
+  if (!raw.startsWith('/')) raw = '/$raw';
+
+  // 3) Enforce "/images/images/..." root
+  if (raw.startsWith('/images/images/')) {
+    // already correct
+  } else if (raw.startsWith('/images/')) {
+    // upgrade single "images" to the required double segment
+    raw = raw.replaceFirst('/images/', '/images/images/');
+  } else {
+    // general case: mount under /images/images
+    raw = '/images/images$raw';
+  }
+
+  // 4) Collapse accidental multiple slashes (safe; keeps "images/images")
+  raw = raw.replaceAll(RegExp(r'/{2,}'), '/');
+
+  final base = ApiConfig.baseUrl.replaceAll(RegExp(r'/+$'), '');
+  return '$base$raw';
+}
+
+String _normalizeAbsolute(String url) {
+  // Server intentionally exposes "/images/images/...".
+  // Do NOT alter that; just trim and return.
+  return url.trim();
+}
+
+Image _netImg(String absoluteUrl, {BoxFit fit = BoxFit.cover}) {
+  if (absoluteUrl.isEmpty) {
+    return const Image(
+      image: AssetImage(''), // will never render; handled by caller _hasRenderable
+      errorBuilder: null,
+    );
+  }
+  final headers = ApiConfig.defaultHeaders();
+  final cb = DateTime.now().millisecondsSinceEpoch;
+  final url = absoluteUrl.contains('?') ? '$absoluteUrl&cb=$cb' : '$absoluteUrl?cb=$cb';
+
+  return Image(
+    image: NetworkImage(url, headers: headers),
+    fit: fit,
+    loadingBuilder: (c, w, p) => p == null ? w : const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+    errorBuilder: (c, e, s) => const Center(child: Icon(Icons.broken_image, color: Colors.white70)),
+  );
+}
+
+/// ====== TILE WIDGET ======
 class _HistoryGlassTile extends StatelessWidget {
   const _HistoryGlassTile({
     required this.item,
@@ -273,7 +318,7 @@ class _HistoryGlassTile extends StatelessWidget {
     required this.onMenu,
   });
 
-  final _HistoryItem item;
+  final HistoryItem item;
   final String dateText;
   final VoidCallback onTap;
   final VoidCallback onPreviewTap;
@@ -282,6 +327,12 @@ class _HistoryGlassTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final kb = (item.sizeBytes / 1024).toStringAsFixed(0);
+    final canShow = _hasRenderable(item);
+
+    final Widget thumb = canShow
+        ? _netImg(_resolveImageUrl(item))
+        : const Icon(Icons.image_outlined, color: Colors.white70);
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: BackdropFilter(
@@ -300,16 +351,14 @@ class _HistoryGlassTile extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    // thumbnail (small)
+                    // thumbnail
                     ClipRRect(
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
                         width: 46,
                         height: 46,
                         color: Colors.white.withOpacity(0.06),
-                        child: item.bytes != null
-                            ? Image.memory(item.bytes!, fit: BoxFit.cover)
-                            : const Icon(Icons.image_outlined, color: Colors.white70),
+                        child: thumb,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -318,14 +367,16 @@ class _HistoryGlassTile extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(item.fileName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 15,
-                                fontFamily: 'Roboto', // Normal text font
-                              )),
+                          Text(
+                            item.fileName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontFamily: 'Roboto',
+                            ),
+                          ),
                           const SizedBox(height: 2),
                           Text(
                             '$dateText • ${item.mime} • ${kb} KB',
@@ -334,34 +385,42 @@ class _HistoryGlassTile extends StatelessWidget {
                             style: const TextStyle(
                               color: Colors.white70,
                               fontSize: 12,
-                              fontFamily: 'Times', // Normal text font
+                              fontFamily: 'Times',
                             ),
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // menu
                     PopupMenuButton<String>(
                       color: const Color(0xFF2A2F2B),
                       onSelected: onMenu,
                       itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'open', child: Text('Open', style: TextStyle(color: Colors.white))),
-                        PopupMenuItem(value: 'share', child: Text('Share', style: TextStyle(color: Colors.white))),
-                        PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.white))),
+                        PopupMenuItem(
+                          value: 'open',
+                          child: Text('Open', style: TextStyle(color: Colors.white)),
+                        ),
+                        PopupMenuItem(
+                          value: 'share',
+                          child: Text('Share', style: TextStyle(color: Colors.white)),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text('Delete', style: TextStyle(color: Colors.white)),
+                        ),
                       ],
                       icon: const Icon(Icons.more_vert_rounded, color: Colors.white70),
                     ),
                   ],
                 ),
 
-                // expanded preview + details
+                // expanded details
                 if (item.expanded) ...[
                   const SizedBox(height: 10),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // bigger preview inside tile
+                      // bigger preview
                       GestureDetector(
                         onTap: onPreviewTap,
                         child: ClipRRect(
@@ -370,11 +429,9 @@ class _HistoryGlassTile extends StatelessWidget {
                             width: 110,
                             height: 110,
                             color: Colors.white.withOpacity(0.06),
-                            child: item.bytes != null
-                                ? Image.memory(item.bytes!, fit: BoxFit.cover)
-                                : const Center(
-                                    child: Icon(Icons.image, color: Colors.white70, size: 36),
-                                  ),
+                            child: canShow
+                                ? _netImg(_resolveImageUrl(item), fit: BoxFit.cover)
+                                : const Center(child: Icon(Icons.image, color: Colors.white70, size: 36)),
                           ),
                         ),
                       ),
@@ -389,10 +446,9 @@ class _HistoryGlassTile extends StatelessWidget {
                               _kv('Uploaded', dateText),
                               _kv('File name', item.fileName),
                               _kv('Type', item.mime),
-                              _kv('Size', '$kb KB'),
+                              if (kb != '0') _kv('Size', '$kb KB'),
                               if (item.school.isNotEmpty) _kv('School', item.school),
-                              if (item.meta != null)
-                                ...item.meta!.entries.map((e) => _kv(e.key, '${e.value}')),
+                              if (item.meta != null) ...item.meta!.entries.map((e) => _kv(e.key, '${e.value}')),
                             ],
                           ),
                         ),
@@ -435,7 +491,7 @@ class _HistoryGlassTile extends StatelessWidget {
       );
 }
 
-// ====== BOTTOM NAV (history variant, matches your style) ======
+/// ===== Bottom nav (kept your style) =====
 class _FrostNavBarHistory extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
@@ -493,19 +549,51 @@ class _NavItemH extends StatelessWidget {
   }
 }
 
-// ===== Diagonal band (same shape) =====
 class _TopLeftGapDiagonalClipperHistory extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
     final path = Path();
-    path.moveTo(size.width * 0.89, 0);  // Move to the top-left corner
-    path.lineTo(size.width, 0);         // Draw a line to the top-right corner
-    path.lineTo(size.width * 0.89, size.height);  // Line down to bottom-right
-    path.lineTo(0, size.height);        // Draw line to bottom-left
-    path.close();  // Close the path
+    path.moveTo(size.width * 0.89, 0);
+    path.lineTo(size.width, 0);
+    path.lineTo(size.width * 0.89, size.height);
+    path.lineTo(0, size.height);
+    path.close();
     return path;
   }
 
   @override
   bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
+}
+
+class _CenteredProgress extends StatelessWidget {
+  const _CenteredProgress();
+  @override
+  Widget build(BuildContext context) =>
+      const Center(child: SizedBox(height: 32, width: 32, child: CircularProgressIndicator(strokeWidth: 2)));
+}
+
+class _EmptyView extends StatelessWidget {
+  const _EmptyView();
+  @override
+  Widget build(BuildContext context) =>
+      const Center(child: Text('No images yet', style: TextStyle(color: Colors.white70)));
+}
+
+class _ErrorView extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const _ErrorView({required this.message, required this.onRetry});
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.error_outline, color: Colors.white70),
+            const SizedBox(height: 8),
+            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+            const SizedBox(height: 12),
+            ElevatedButton(onPressed: onRetry, child: const Text('Retry')),
+          ]),
+        ),
+      );
 }

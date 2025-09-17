@@ -1,14 +1,13 @@
-import 'dart:io';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:image_picker/image_picker.dart';
 
 import 'package:image_duplication_mobile_ui/utils/colours.dart';
 import 'package:image_duplication_mobile_ui/utils/constants.dart';
 import 'package:image_duplication_mobile_ui/utils/routes.dart';
 
 import 'package:image_duplication_mobile_ui/state_management/profile_provider.dart';
+import 'package:image_duplication_mobile_ui/state_management/user_provider.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -27,10 +26,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   final _last  = TextEditingController();
   final _phone = TextEditingController();
   final _email = TextEditingController();
-  final _school= TextEditingController();
 
   // Dirty flag for Save pill
   bool _dirty = false;
+
+  // Prevent marking dirty while programmatically seeding controllers
+  bool _seeding = false;
 
   // Save pill animation
   late final AnimationController _saveCtl = AnimationController(
@@ -43,6 +44,7 @@ class _ProfileScreenState extends State<ProfileScreen>
       Tween(begin: 0.0, end: 1.0).animate(_saveCtl);
 
   void _markDirty() {
+    if (_seeding) return; // ignore programmatic text sets
     if (!_dirty) {
       setState(() => _dirty = true);
       _saveCtl.forward();
@@ -54,14 +56,22 @@ class _ProfileScreenState extends State<ProfileScreen>
     super.initState();
 
     // Mark dirty on user edits
-    for (final c in [_first, _last, _phone, _email, _school]) {
+    for (final c in [_first, _last, _phone, _email]) {
       c.addListener(_markDirty);
     }
 
-    // Seed controllers after first frame
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Auto-fetch profile + schools on first frame
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       final prov = context.read<ProfileProvider>();
-      _applyProviderToControllers(prov);
+      final userId = context.read<UserProvider>().userId ?? 0;
+      if (userId != 0) {
+        await prov.fetchFromServer(userId: userId);
+        await prov.fetchSchools();
+        if (mounted) _applyProviderToControllers(prov);
+      } else {
+        // Still load schools so dropdown has data for when user logs in
+        await context.read<ProfileProvider>().fetchSchools();
+      }
     });
   }
 
@@ -73,16 +83,28 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   void _applyProviderToControllers(ProfileProvider p) {
-    if (_first.text  != p.firstName) _first.text  = p.firstName;
-    if (_last.text   != p.lastName)  _last.text   = p.lastName;
-    if (_phone.text  != p.phone)     _phone.text  = p.phone;
-    if (_email.text  != p.email)     _email.text  = p.email;
-    if (_school.text != p.school)    _school.text = p.school;
+    _seeding = true;
+    try {
+      if (_first.text  != p.firstName) _first.text  = p.firstName;
+      if (_last.text   != p.lastName)  _last.text   = p.lastName;
+      if (_phone.text  != p.phone)     _phone.text  = p.phone;
+      if (_email.text  != p.email)     _email.text  = p.email;
+
+      // Seeding should not flip the Save pill on
+      if (_dirty) {
+        setState(() {
+          _dirty = false;
+          _saveCtl.reverse();
+        });
+      }
+    } finally {
+      _seeding = false;
+    }
   }
 
   @override
   void dispose() {
-    for (final c in [_first, _last, _phone, _email, _school]) {
+    for (final c in [_first, _last, _phone, _email]) {
       c.dispose();
     }
     _saveCtl.dispose();
@@ -111,14 +133,16 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   void _logout() {
-    // Keep cached profile/settings; only navigate.
     Navigator.of(context).pushNamedAndRemoveUntil(R.login, (route) => false);
   }
 
   // --------------- Actions ---------------
   Future<void> _refreshFromServer() async {
     final prov = context.read<ProfileProvider>();
-    await prov.fetchFromServer();
+    final userId = context.read<UserProvider>().userId ?? 0;
+    if (userId == 0) return;
+
+    await prov.fetchFromServer(userId: userId);
     if (mounted) {
       final msg = prov.error == null ? 'Profile refreshed' : 'Refresh failed';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -129,6 +153,8 @@ class _ProfileScreenState extends State<ProfileScreen>
   Future<void> _saveProfile() async {
     FocusScope.of(context).unfocus();
     final prov = context.read<ProfileProvider>();
+    final userId = context.read<UserProvider>().userId ?? 0;
+    if (userId == 0) return;
 
     // Push controller values to provider
     prov.updateLocal(
@@ -136,35 +162,15 @@ class _ProfileScreenState extends State<ProfileScreen>
       lastName_:  _last.text.trim(),
       phone_:     _phone.text.trim(),
       email_:     _email.text.trim(),
-      school_:    _school.text.trim(),
     );
 
-    await prov.saveToServer();
+    await prov.saveToServer(userId: userId);
 
     if (mounted) {
       setState(() => _dirty = false);
       _saveCtl.reverse();
       final msg = prov.error == null ? 'Profile saved' : 'Save failed';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    }
-  }
-
-  Future<void> _pickAvatar() async {
-    final prov = context.read<ProfileProvider>();
-    final picker = ImagePicker();
-    final XFile? x = await picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 85,
-      maxWidth: 1500,
-    );
-    if (x != null) {
-      await prov.setLocalPhoto(x.path);
-      _markDirty();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Photo selected')),
-        );
-      }
     }
   }
 
@@ -182,14 +188,10 @@ class _ProfileScreenState extends State<ProfileScreen>
           child: Consumer<ProfileProvider>(
             builder: (context, prov, _) {
               if (!prov.loading && prov.error == null) {
-                _applyProviderToControllers(prov);
-              }
-
-              final ImageProvider? avatarProvider = prov.hasNetworkPhoto
-                  ? NetworkImage(prov.photo)
-                  : prov.hasLocalPhoto
-                      ? FileImage(File(prov.photo)) as ImageProvider
-                      : null;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) _applyProviderToControllers(prov);
+  });
+}
 
               return Center(
                 child: Container(
@@ -210,7 +212,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       // Content
                       Column(
                         children: [
-                          // Header with dynamic spacing and refresh
+                          // Header
                           Padding(
                             padding: const EdgeInsets.fromLTRB(20, 16, 8, 0),
                             child: Row(
@@ -225,14 +227,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                                       fontWeight: FontWeight.w800,
                                       fontFamily: AppConst.fontPrimary,
                                     ),
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Refresh from server',
-                                  onPressed: prov.loading ? null : _refreshFromServer,
-                                  icon: Icon(
-                                    Icons.refresh_rounded,
-                                    color: prov.loading ? Colors.white24 : Colors.white,
                                   ),
                                 ),
                                 const SizedBox(width: 4),
@@ -285,39 +279,24 @@ class _ProfileScreenState extends State<ProfileScreen>
                             ),
                           ],
 
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 22),
 
-                          // Avatar (tap to pick)
-                          GestureDetector(
-                            onTap: _pickAvatar,
-                            child: Container(
-                              width: 110,
-                              height: 110,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: avatarProvider == null
-                                    ? const LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: [Color(0xFFB388FF), Color(0xFF7C4DFF)],
-                                      )
-                                    : null,
-                                image: avatarProvider == null
-                                    ? null
-                                    : DecorationImage(
-                                        image: avatarProvider,
-                                        fit: BoxFit.cover,
-                                      ),
+                          // Static App Logo (no profile photo upload)
+                          Container(
+                            width: 210,
+                            height: 210,
+                            decoration: const BoxDecoration(shape: BoxShape.circle),
+                            child: ClipOval(
+                              child: Image.asset(
+                                "assets/logo.png",
+                                fit: BoxFit.cover,
                               ),
-                              child: avatarProvider == null
-                                  ? const Icon(Icons.person, color: Colors.white, size: 56)
-                                  : null,
                             ),
                           ),
 
                           const SizedBox(height: 24),
 
-                          // Fields
+                          // Fields + School dropdown
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 20),
                             child: Column(
@@ -332,7 +311,31 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   keyboardType: TextInputType.emailAddress,
                                 ),
                                 const SizedBox(height: 12),
-                                _GlassField(hint: 'School', controller: _school),
+
+                                // --- School Dropdown ---
+                                _GlassDropdown<int>(
+                                  hint: 'School',
+                                  value: prov.schoolId,
+                                  isLoading: prov.schoolsLoading,
+                                  items: prov.schools
+                                      .map((s) => DropdownMenuItem<int>(
+                                            value: s.id,
+                                            child: Text(s.name,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontFamily: AppConst.fontPrimary,
+                                                )),
+                                          ))
+                                      .toList(),
+                                  onChanged: (val) {
+                                    prov.setSchoolById(val);
+                                    _markDirty();
+                                  },
+                                ),
+
+                                // If you also want Phone visible:
+                                // const SizedBox(height: 12),
+                                // _GlassField(hint: 'Phone', controller: _phone, keyboardType: TextInputType.phone),
                               ],
                             ),
                           ),
@@ -344,7 +347,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                             child: _GlassButton(
                               label: 'Logout',
-                              filled: true,
                               onPressed: _logout,
                             ),
                           ),
@@ -521,12 +523,10 @@ class _TopLeftGapDiagonalClipper extends CustomClipper<Path> {
 class _GlassButton extends StatelessWidget {
   final String label;
   final VoidCallback onPressed;
-  final bool filled;
 
   const _GlassButton({
     required this.label,
     required this.onPressed,
-    this.filled = true,
   });
 
   @override
@@ -611,6 +611,76 @@ class _GlassField extends StatelessWidget {
                 fontFamily: AppConst.fontPrimary,
               ),
             ).copyWith(hintText: hint),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassDropdown<T> extends StatelessWidget {
+  const _GlassDropdown({
+    required this.hint,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.isLoading = false,
+  });
+
+  final String hint;
+  final T? value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?> onChanged;
+  final bool isLoading;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppConst.brField.toDouble());
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.18),
+            borderRadius: radius,
+            border: Border.all(color: Colors.white.withOpacity(0.35)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<T>(
+                    isExpanded: true,
+                    value: value,
+                    hint: Text(
+                      hint,
+                      style: const TextStyle(
+                        color: Color(0xFFEFF2F2),
+                        fontSize: 16,
+                        fontFamily: AppConst.fontPrimary,
+                      ),
+                    ),
+                    dropdownColor: const Color(0xFF2D2F31),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontFamily: AppConst.fontPrimary,
+                    ),
+                    items: items,
+                    onChanged: isLoading ? null : onChanged,
+                    icon: isLoading
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2.0),
+                          )
+                        : const Icon(Icons.keyboard_arrow_down, color: Colors.white70),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

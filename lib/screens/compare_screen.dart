@@ -1,24 +1,20 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:provider/provider.dart';
+
+// API
+import 'package:image_duplication_mobile_ui/api/api_client.dart';
+import 'package:image_duplication_mobile_ui/api/api_result.dart';
 
 // Theme utils
 import 'package:image_duplication_mobile_ui/utils/colours.dart';
 import 'package:image_duplication_mobile_ui/utils/constants.dart';
-
-/// ===============================================================
-/// CONFIGURATION
-/// ===============================================================
-const bool kUseMockApi = true;
-const String kBaseUrl = "https://YOUR_BACKEND_HOST"; // used only if kUseMockApi=false
-const String kComparePath = "/api/compare";          // used only if kUseMockApi=false
 
 /// Selection constraints
 const int kMaxSelection = 2;
@@ -39,15 +35,10 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
   // Prevent double-opening pickers
   bool _isPicking = false;
 
-  // Results
-  int? _headCount;
-  List<_DuplicateGroup> _duplicates = [];
-  List<_MatchGroup> _matches = [];
-  List<String> _nonDuplicates = [];
-  Map<String, dynamic> _metaSummary = {};
-
-  // Optional auth token if you add auth later.
-  String? _authToken;
+  // Server compare result (Django spec)
+  double? _similarityPct;          // similarity_percentage (0-100 or 0-100-like)
+  bool? _isDuplicate;              // is_duplicate
+  String? _comparisonDetails;      // comparison_details
 
   // ===============================================================
   // PICKERS
@@ -60,7 +51,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     setState(() => _error = null);
 
     try {
-      // iOS needs Photos permission for gallery
+      // iOS needs Photos permission
       if (Platform.isIOS) {
         final status = await Permission.photos.status;
         if (!(status.isGranted || status.isLimited)) {
@@ -72,14 +63,12 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
         }
       }
 
-      // Classic gallery (images only). This will NOT open the documents/cloud picker.
       final images = await _picker.pickMultiImage(imageQuality: 95);
       if (images.isEmpty) return;
 
       final newItems = images.map((x) => _PickedItem(
         name: _basename(x.name),
         path: x.path,
-        bytesLength: null,
       )).toList();
 
       _addWithCap(newItems, sourceLabel: 'gallery');
@@ -90,7 +79,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     }
   }
 
-  /// CLOUD: open system Files/SAF picker; then **filter** to cloud/drive sources only.
+  /// CLOUD: system Files/SAF picker; then filter to cloud/drive sources only.
   Future<void> _pickFromFilesProviders() async {
     if (_isPicking) return;
     _isPicking = true;
@@ -106,20 +95,17 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
       );
       if (result == null) return;
 
-      // On Android, PlatformFile.identifier is often a content:// URI.
-      // We filter to known cloud authorities and reject MediaStore/Gallery.
       final cloudOnly = <PlatformFile>[];
       for (final f in result.files) {
-        // If no path and no identifier: skip
         if (f.path == null && (f.identifier == null || f.identifier!.isEmpty)) continue;
 
         if (Platform.isAndroid) {
-          final id = f.identifier; // e.g., content://com.google.android.apps.docs.storage/...
+          final id = f.identifier; // content://...
           if (id != null && id.isNotEmpty) {
             final ok = _isCloudAuthority(id);
             if (ok) cloudOnly.add(f);
           } else {
-            // Some providers copy to a temp file and drop the identifier; treat as not cloud
+            // Some providers copy to a temp file; we skip if we cannot confirm cloud
           }
         } else {
           // iOS UIDocumentPicker typically surfaces iCloud/Files; accept
@@ -128,6 +114,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
       }
 
       if (cloudOnly.isEmpty) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Please select from Drive/OneDrive/Dropbox/iCloud (not from device gallery).'),
@@ -139,7 +126,6 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
       final newItems = cloudOnly.where((f) => f.path != null).map((f) => _PickedItem(
         name: _basename(f.name),
         path: f.path!,
-        bytesLength: f.size,
       )).toList();
 
       _addWithCap(newItems, sourceLabel: 'cloud');
@@ -150,52 +136,36 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     }
   }
 
-  /// Decide if the identifier URI belongs to a cloud/drive provider (Android).
   bool _isCloudAuthority(String identifierUri) {
     try {
       final u = Uri.parse(identifierUri);
       final auth = (u.authority ?? '').toLowerCase();
 
-      // Common cloud providers on Android SAF
       const allowedAuthorities = <String>{
-        // Google Drive
         'com.google.android.apps.docs.storage',
         'com.google.android.apps.docs',
-        // Google Photos (cloud-backed; excludes local MediaStore)
         'com.google.android.apps.photos.content',
-        // Microsoft OneDrive
         'com.microsoft.skydrive.content',
         'com.microsoft.skydrive',
-        // Dropbox
         'com.dropbox.android.fileprovider',
         'com.dropbox.android',
-        // Box
         'com.box.android.content',
         'com.box.android',
-        // Amazon Drive (older)
         'com.amazon.drive',
-        // Generic documents providers from OEM cloud services (extend as needed)
         'com.huawei.hidisk.fileprovider',
         'com.asus.filemanager.fileprovider',
         'com.mi.android.globalFileexplorer.myprovider',
-        // Samsung Cloud Drive via MyFiles may proxy; allow MyFiles provider
         'com.sec.android.app.myfiles.sharedstorage',
-        // Downloads provider (optional): uncomment if you also want to allow it
-        // 'com.android.providers.downloads.documents',
       };
 
-      // Explicitly reject MediaStore/gallery providers
       const disallowedAuthorities = <String>{
         'com.android.providers.media.documents',
-        'media' // rare shorthand
+        'media'
       };
 
       if (disallowedAuthorities.contains(auth)) return false;
-
-      // If authority matches known cloud providers, accept
       if (allowedAuthorities.contains(auth)) return true;
 
-      // Heuristic: many cloud providers include 'docs', 'drive', 'box', 'dropbox', 'onedrive', 'photos'
       if (auth.contains('docs') ||
           auth.contains('drive') ||
           auth.contains('onedrive') ||
@@ -204,26 +174,24 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
           auth.contains('photos')) {
         return true;
       }
-
       return false;
     } catch (_) {
       return false;
     }
   }
 
-  /// Add items while enforcing the global cap of kMaxSelection.
   void _addWithCap(List<_PickedItem> candidates, {required String sourceLabel}) {
     if (candidates.isEmpty) return;
 
     final remaining = kMaxSelection - _picked.length;
     if (remaining <= 0) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('You can select up to $kMaxSelection images only. Remove some to add more.')),
       );
       return;
     }
 
-    // If more than remaining, trim and inform
     final toAdd = candidates.take(remaining).toList();
     final trimmedCount = candidates.length - toAdd.length;
 
@@ -231,7 +199,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
       _picked.addAll(toAdd);
     });
 
-    if (trimmedCount > 0) {
+    if (trimmedCount > 0 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Only $kMaxSelection images allowed; added first $remaining from $sourceLabel.')),
       );
@@ -239,7 +207,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
   }
 
   // ===============================================================
-  // COMPARE (MOCK or REAL)
+  // COMPARE (REAL BACKEND)
   // ===============================================================
   Future<void> _compare() async {
     if (_picked.length != kMaxSelection) {
@@ -250,31 +218,44 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     setState(() {
       _busy = true;
       _error = null;
-      _headCount = null;
-      _duplicates = [];
-      _matches = [];
-      _nonDuplicates = [];
-      _metaSummary = {};
+      _similarityPct = null;
+      _isDuplicate = null;
+      _comparisonDetails = null;
     });
 
     try {
-      final String jsonStr = kUseMockApi
-          ? await _MockComparisonService.compare(_picked)
-          : await _RealComparisonService.compare(
-              picked: _picked,
-              baseUrl: kBaseUrl,
-              path: kComparePath,
-              token: _authToken,
-            );
+      final api = context.read<ApiClient>();
 
-      final parsed = _ComparisonParser.parse(jsonStr);
-      setState(() {
-        _headCount = parsed.headCount;
-        _duplicates = parsed.duplicates;
-        _matches = parsed.matches;
-        _nonDuplicates = parsed.nonDuplicates;
-        _metaSummary = parsed.metaSummary;
-      });
+      final img1 = File(_picked[0].path);
+      final img2 = File(_picked[1].path);
+      if (!img1.existsSync() || !img2.existsSync()) {
+        throw Exception('Selected files were not found on disk.');
+      }
+
+      final result = await api.compareImages(image1: img1, image2: img2);
+
+      if (result is ApiErr) {
+        throw Exception(result.message);
+      }
+
+      // ApiOk
+      dynamic body = (result as ApiOk).data;
+      // The ApiClient already _unwraps to body['data'] when present.
+      // But if the backend returns raw top-level keys, handle that too.
+
+      if (body is Map<String, dynamic>) {
+        final sim = body['similarity_percentage'];
+        final dup = body['is_duplicate'];
+        final det = body['comparison_details'];
+
+        setState(() {
+          _similarityPct = _asDouble(sim);
+          _isDuplicate = (dup is bool) ? dup : null;
+          _comparisonDetails = (det is String) ? det : (det?.toString());
+        });
+      } else {
+        throw Exception('Unexpected response structure: $body');
+      }
     } catch (e) {
       setState(() => _error = 'Comparison failed: $e');
     } finally {
@@ -282,14 +263,19 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     }
   }
 
+  static double? _asDouble(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.toDouble();
+    final s = v.toString();
+    return double.tryParse(s);
+  }
+
   void _clearAll() {
     setState(() {
       _picked.clear();
-      _headCount = null;
-      _duplicates = [];
-      _matches = [];
-      _nonDuplicates = [];
-      _metaSummary = {};
+      _similarityPct = null;
+      _isDuplicate = null;
+      _comparisonDetails = null;
       _error = null;
     });
   }
@@ -320,7 +306,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'COMPARISON',
+                          'CONFIDENCE',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 26,
@@ -329,7 +315,6 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                           ),
                         ),
                       ),
-                      // Punjab Government logo
                       Image.asset(
                         "assets/punjab_emblem.png",
                         width: 52,
@@ -351,7 +336,6 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Column(
                     children: [
-                      // Row 1: Gallery & Cloud on SAME LEVEL (equal width)
                       Row(
                         children: [
                           Expanded(
@@ -366,15 +350,12 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                             child: _GlassButton(
                               label: 'Pick from Cloud',
                               icon: Icons.cloud_upload_outlined,
-                              onTap: _busy ? null : _pickFromFilesProviders, // SAF/Files only + filter
+                              onTap: _busy ? null : _pickFromFilesProviders,
                             ),
                           ),
                         ],
                       ),
-
                       const SizedBox(height: 10),
-
-                      // Row 2: Clear & Compare
                       Row(
                         children: [
                           Expanded(
@@ -430,20 +411,16 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                           const SizedBox(height: 16),
                         ],
 
-                        if (_headCount != null ||
-                            _duplicates.isNotEmpty ||
-                            _matches.isNotEmpty ||
-                            _nonDuplicates.isNotEmpty ||
-                            _metaSummary.isNotEmpty) ...[
+                        if (_similarityPct != null || _isDuplicate != null || (_comparisonDetails != null && _comparisonDetails!.isNotEmpty)) ...[
                           const _SectionTitle('Results'),
                           const SizedBox(height: 8),
 
-                          if (_headCount != null)
+                          if (_similarityPct != null)
                             _ResultTile(
-                              icon: Icons.groups_2_rounded,
-                              title: 'Head Count',
+                              icon: Icons.percent_rounded,
+                              title: 'Similarity',
                               trailing: Text(
-                                '$_headCount',
+                                '${_similarityPct!.toStringAsFixed(1)}%',
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 16,
@@ -451,44 +428,30 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                                 ),
                               ),
                             ),
-                          if (_metaSummary.isNotEmpty) ...[
+                          if (_isDuplicate != null) ...[
+                            const SizedBox(height: 8),
+                            _ResultTile(
+                              icon: Icons.copy_all_rounded,
+                              title: 'Duplicate',
+                              trailing: Text(
+                                _isDuplicate! ? 'Yes' : 'No',
+                                style: TextStyle(
+                                  color: _isDuplicate! ? Colors.redAccent : Colors.greenAccent,
+                                  fontSize: 16,
+                                  fontFamily: AppConst.fontPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (_comparisonDetails != null && _comparisonDetails!.isNotEmpty) ...[
                             const SizedBox(height: 8),
                             _ResultTile(
                               icon: Icons.summarize_outlined,
-                              title: 'Metadata Summary',
-                              subtitle: _prettyMap(_metaSummary),
-                            ),
-                          ],
-                          if (_duplicates.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            const _SubHeader('Duplicate Groups (hashing)'),
-                            const SizedBox(height: 8),
-                            for (final g in _duplicates)
-                              _GroupCard(
-                                title: 'Hash: ${g.hash}',
-                                files: g.files,
-                                icon: Icons.copy_all_rounded,
+                              title: 'Details',
+                              subtitle: Text(
+                                _comparisonDetails!,
+                                style: const TextStyle(color: Colors.white70, fontSize: 12, fontFamily: AppConst.fontPrimary),
                               ),
-                          ],
-                          if (_matches.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            const _SubHeader('Similarity Matches (meta + hash fusion)'),
-                            const SizedBox(height: 8),
-                            for (final g in _matches)
-                              _GroupCard(
-                                title: 'Group ${g.groupId} • sim: ${(g.similarity * 100).toStringAsFixed(1)}%',
-                                files: g.files,
-                                icon: Icons.link_rounded,
-                              ),
-                          ],
-                          if (_nonDuplicates.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            const _SubHeader('Non-duplicates'),
-                            const SizedBox(height: 8),
-                            _GroupCard(
-                              title: 'Unique Files',
-                              files: _nonDuplicates,
-                              icon: Icons.check_circle_outline_rounded,
                             ),
                           ],
                         ],
@@ -516,219 +479,15 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     final i = s.lastIndexOf('/');
     return i >= 0 ? s.substring(i + 1) : s;
   }
-
-  static Widget _prettyMap(Map<String, dynamic> m) {
-    return Text(
-      _formatMap(m),
-      style: const TextStyle(color: Colors.white70, fontSize: 12, fontFamily: AppConst.fontPrimary),
-    );
-  }
-
-  static String _formatMap(Map<String, dynamic> m, {int indent = 0}) {
-    final pad = '  ' * indent;
-    final buf = StringBuffer();
-    m.forEach((k, v) {
-      if (v is Map<String, dynamic>) {
-        buf.writeln('$pad$k:');
-        buf.write(_formatMap(v, indent: indent + 1));
-      } else {
-        buf.writeln('$pad$k: $v');
-      }
-    });
-    return buf.toString().trimRight();
-  }
 }
 
 /// ===============================================================
-/// DATA MODELS & PARSER
+/// DATA MODELS (lightweight)
 /// ===============================================================
 class _PickedItem {
   final String name;
   final String path;
-  final int? bytesLength;
-  _PickedItem({required this.name, required this.path, this.bytesLength});
-}
-
-class _DuplicateGroup {
-  final List<String> files;
-  final String hash;
-  _DuplicateGroup({required this.files, required this.hash});
-}
-
-class _MatchGroup {
-  final int groupId;
-  final List<String> files;
-  final double similarity;
-  _MatchGroup({required this.groupId, required this.files, required this.similarity});
-}
-
-class _ComparisonResult {
-  final int? headCount;
-  final List<_DuplicateGroup> duplicates;
-  final List<_MatchGroup> matches;
-  final List<String> nonDuplicates;
-  final Map<String, dynamic> metaSummary;
-
-  _ComparisonResult({
-    required this.headCount,
-    required this.duplicates,
-    required this.matches,
-    required this.nonDuplicates,
-    required this.metaSummary,
-  });
-}
-
-class _ComparisonParser {
-  static _ComparisonResult parse(String jsonStr) {
-    final data = json.decode(jsonStr) as Map<String, dynamic>;
-
-    final head = data['head_count'];
-    final dups = <_DuplicateGroup>[];
-    final mats = <_MatchGroup>[];
-    final nondups = <String>[];
-    final meta = <String, dynamic>{};
-
-    if (data['duplicates'] is List) {
-      for (final g in (data['duplicates'] as List)) {
-        if (g is Map) {
-          dups.add(_DuplicateGroup(
-            files: (g['files'] as List?)?.map((e) => '$e').toList() ?? const [],
-            hash: '${g['hash'] ?? ''}',
-          ));
-        }
-      }
-    }
-    if (data['matches'] is List) {
-      for (final g in (data['matches'] as List)) {
-        if (g is Map) {
-          mats.add(_MatchGroup(
-            groupId: (g['group_id'] is num) ? (g['group_id'] as num).toInt() : 0,
-            files: (g['files'] as List?)?.map((e) => '$e').toList() ?? const [],
-            similarity: (g['similarity'] is num) ? (g['similarity'] as num).toDouble() : 0.0,
-          ));
-        }
-      }
-    }
-    if (data['non_duplicates'] is List) {
-      nondups.addAll((data['non_duplicates'] as List).map((e) => '$e'));
-    }
-    if (data['meta_summary'] is Map) {
-      (data['meta_summary'] as Map).forEach((k, v) => meta['$k'] = v);
-    }
-
-    return _ComparisonResult(
-      headCount: (head is num) ? head.toInt() : null,
-      duplicates: dups,
-      matches: mats,
-      nonDuplicates: nondups,
-      metaSummary: meta,
-    );
-  }
-}
-
-/// ===============================================================
-/// MOCK SERVICE (no backend required)
-/// ===============================================================
-class _MockComparisonService {
-  static Future<String> compare(List<_PickedItem> picked) async {
-    await Future<void>.delayed(const Duration(seconds: 2));
-
-    final names = picked.map((e) => e.name).toList();
-
-    final duplicates = <Map<String, dynamic>>[];
-    final matches = <Map<String, dynamic>>[];
-    final nonDuplicates = <String>[];
-    final metaSummary = <String, dynamic>{
-      "total": names.length,
-      "by_extension": _groupByExtension(names),
-      "notes": "Dummy meta summary (mock). Replace with real EXIF when backend is ready."
-    };
-
-    final Map<String, List<String>> byPrefix = {};
-    for (final n in names) {
-      final p = n.contains('_') ? n.split('_').first : n.split('.').first;
-      byPrefix.putIfAbsent(p, () => []).add(n);
-    }
-
-    int groupId = 1;
-    byPrefix.forEach((k, list) {
-      if (list.length >= 2) {
-        duplicates.add({
-          "files": list,
-          "hash": "hash_${k.hashCode.abs().toRadixString(16)}",
-        });
-        matches.add({
-          "group_id": groupId++,
-          "files": list,
-          "similarity": 0.85,
-        });
-      } else {
-        nonDuplicates.add(list.first);
-      }
-    });
-
-    final headCount = (names.length - (duplicates.length));
-
-    final response = {
-      "head_count": headCount,
-      "duplicates": duplicates,
-      "matches": matches,
-      "non_duplicates": nonDuplicates,
-      "meta_summary": metaSummary,
-    };
-
-    return json.encode(response);
-  }
-
-  static Map<String, int> _groupByExtension(List<String> names) {
-    final m = <String, int>{};
-    for (final n in names) {
-      final ext = n.contains('.') ? n.split('.').last.toLowerCase() : 'none';
-      m[ext] = (m[ext] ?? 0) + 1;
-    }
-    return m;
-  }
-}
-
-/// ===============================================================
-/// REAL SERVICE (fill when backend exists)
-/// ===============================================================
-class _RealComparisonService {
-  static Future<String> compare({
-    required List<_PickedItem> picked,
-    required String baseUrl,
-    required String path,
-    String? token,
-  }) async {
-    final uri = Uri.parse("$baseUrl$path");
-    final req = http.MultipartRequest('POST', uri);
-
-    // Headers
-    req.headers['Accept'] = 'application/json';
-    if (token != null) req.headers['Authorization'] = 'Bearer $token';
-
-    for (final item in picked) {
-      final file = File(item.path);
-      if (!file.existsSync()) continue;
-      final stream = http.ByteStream(file.openRead());
-      final length = await file.length();
-
-      req.files.add(http.MultipartFile(
-        'files[]',
-        stream,
-        length,
-        filename: item.name,
-      ));
-    }
-
-    final resp = await req.send();
-    final body = await resp.stream.bytesToString();
-    if (resp.statusCode >= 200 && resp.statusCode < 300) {
-      return body;
-    } else {
-      throw Exception('Server error ${resp.statusCode}: $body');
-    }
-  }
+  _PickedItem({required this.name, required this.path});
 }
 
 /// ===============================================================
@@ -744,23 +503,6 @@ class _SectionTitle extends StatelessWidget {
       style: const TextStyle(
         color: Colors.white70,
         fontSize: 14,
-        fontFamily: AppConst.fontPrimary,
-      ),
-    );
-  }
-}
-
-class _SubHeader extends StatelessWidget {
-  const _SubHeader(this.text);
-  final String text;
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        color: Colors.white,
-        fontSize: 16,
-        fontWeight: FontWeight.w700,
         fontFamily: AppConst.fontPrimary,
       ),
     );
@@ -838,49 +580,6 @@ class _ThumbGrid extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _GroupCard extends StatelessWidget {
-  const _GroupCard({required this.title, required this.files, required this.icon});
-  final String title;
-  final List<String> files;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return _GlassCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Icon(icon, color: Colors.white),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: AppConst.fontPrimary,
-                ),
-              ),
-            ),
-          ]),
-          const SizedBox(height: 8),
-          ...files.map(
-            (f) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2.5),
-              child: Text(
-                '• $f',
-                style: const TextStyle(color: Colors.white70, fontSize: 12, fontFamily: AppConst.fontPrimary),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

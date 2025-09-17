@@ -44,6 +44,8 @@ class _HomeScreenState extends State<HomeScreen> {
         ((mq.size.width - (hPad * 2) - gap) / 2).clamp(96.0, 220.0);
 
     return Scaffold(
+      // keeps content painting behind overlays if you move the bar later
+      extendBody: true,
       backgroundColor: AppColours.outerDark,
       body: SafeArea(
         top: true,
@@ -237,9 +239,11 @@ class _SquareDashTile extends StatelessWidget {
       onTap: onTap,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: tile,
+        child: ClipRect( // <— ensure blur is strictly clipped
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: tile,
+          ),
         ),
       ),
     );
@@ -303,16 +307,18 @@ class _DashTile extends StatelessWidget {
       onTap: onTap,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: tile,
+        child: ClipRect( // <— ensure blur is strictly clipped
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: tile,
+          ),
         ),
       ),
     );
   }
 }
 
-// === Frosted NavBar (shared look) ===
+// === Frosted NavBar (stable BackdropFilter) ===
 class _FrostNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
@@ -323,22 +329,25 @@ class _FrostNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(bottom: Radius.circular(8)),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          height: 58,
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.06),
-            border: const Border(top: BorderSide(color: Colors.white24)),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _NavItem(icon: Icons.home_rounded,     index: 0, current: currentIndex, onTap: onTap),
-              _NavItem(icon: Icons.history_rounded,  index: 1, current: currentIndex, onTap: onTap),
-              _NavItem(icon: Icons.settings_rounded, index: 2, current: currentIndex, onTap: onTap),
-              _NavItem(icon: Icons.person_rounded,   index: 3, current: currentIndex, onTap: onTap),
-            ],
+      child: ClipRect( // <— ensure the blur is strictly clipped
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Container(
+            height: 58,
+            decoration: BoxDecoration(
+              // keep a tiny alpha so there's always something to composite
+              color: Colors.white.withOpacity(0.06),
+              border: const Border(top: BorderSide(color: Colors.white24)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _NavItem(icon: Icons.home_rounded,     index: 0, current: currentIndex, onTap: onTap),
+                _NavItem(icon: Icons.history_rounded,  index: 1, current: currentIndex, onTap: onTap),
+                _NavItem(icon: Icons.settings_rounded, index: 2, current: currentIndex, onTap: onTap),
+                _NavItem(icon: Icons.person_rounded,   index: 3, current: currentIndex, onTap: onTap),
+              ],
+            ),
           ),
         ),
       ),

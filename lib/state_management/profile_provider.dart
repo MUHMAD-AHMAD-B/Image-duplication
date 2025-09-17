@@ -1,178 +1,224 @@
-import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../api/api_client.dart';
-import '../api/api_result.dart';
+import 'package:dio/dio.dart';
 
-/// SharedPreferences keys
-const _kUserId    = 'profile_user_id';
-const _kFirstName = 'profile_first_name';
-const _kLastName  = 'profile_last_name';
-const _kEmail     = 'profile_email';
-const _kSchool    = 'profile_school';
-const _kPhoto     = 'profile_photo'; // can be http(s) URL or local file path
+import 'package:image_duplication_mobile_ui/api/api_client.dart';
+import 'package:image_duplication_mobile_ui/api/api_result.dart';
 
+class School {
+  final int id;
+  final String name;
+  const School({required this.id, required this.name});
+
+  factory School.fromMap(Map m) {
+    final idRaw = m['id'];
+    final nameRaw = m['name'] ?? m['title'] ?? m['school_name'] ?? '';
+    return School(
+      id: idRaw is int ? idRaw : int.tryParse(idRaw?.toString() ?? '') ?? -1,
+      name: nameRaw.toString(),
+    );
+  }
+
+  @override
+  String toString() => name;
+}
+
+/// ProfileProvider
+/// - Holds editable profile fields
+/// - Fetches & updates user profile
+/// - Fetches schools list; saves by `school_id`
 class ProfileProvider extends ChangeNotifier {
+  ProfileProvider(ApiClient api) : _api = api;
+
   final ApiClient _api;
 
-  ProfileProvider(this._api);
-
-  // UI state
+  // ----- UI state -----
   bool loading = false;
   String? error;
 
-  // Model
-  int userId = 1; // For DummyJSON testing (/users/1)
+  // ----- Profile fields -----
   String firstName = '';
   String lastName  = '';
   String phone     = '';
   String email     = '';
-  String school    = '';
-  /// photo can be:
-  /// - http(s) URL (from server), or
-  /// - local file path (picked by user). We persist the string either way.
-  String photo = '';
 
-  // Convenience
-  bool get hasNetworkPhoto => photo.startsWith('http');
-  bool get hasLocalPhoto   => !hasNetworkPhoto && photo.isNotEmpty;
-  File? get localPhotoFile => hasLocalPhoto ? File(photo) : null;
+  /// Selected school (both id + display name)
+  int?   schoolId;
+  String schoolName = '';
 
-  /// Initialize:
-  /// 1) Load cached values to render immediately.
-  /// 2) Then refresh from server (DummyJSON now / Django later).
-  Future<void> init() async {
-    await _loadFromPrefs();
-    notifyListeners();
-    await fetchFromServer();
-  }
+  // ----- Schools list for dropdown -----
+  bool schoolsLoading = false;
+  List<School> schools = const [];
 
-  Future<void> fetchFromServer() async {
+  // ===== Public API =====
+
+  Future<void> fetchFromServer({required int userId}) async {
     loading = true;
     error = null;
     notifyListeners();
 
-    final ApiResult res = await _api.fetchProfile(userId: userId);
-    if (res is ApiOk) {
-      try {
-        final data = res.data as Map<String, dynamic>;
+    try {
+      final ApiResult res = await _api.get('/users/$userId/');
 
-        // DummyJSON shape: https://dummyjson.com/users/1
-        // { "firstName", "lastName", "email", "phone", "image",
-        //   "company": { "name": <school>, ... } }
+      if (res is ApiErr) { error = res.message; return; }
+      if (res is! ApiOk) { error = 'Unexpected response'; return; }
 
-        firstName = (data['firstName'] ?? data['first_name'] ?? firstName).toString();
-        lastName  = (data['lastName']  ?? data['last_name']  ?? lastName ).toString();
-        email     = (data['email']     ?? email).toString();
-        phone     = (data['phone']     ?? phone).toString();
-        photo     = (data['image']     ?? photo).toString();
+      final dynamic body = res.data;
+      final Map<String, dynamic> data =
+          (body is Map<String, dynamic> && body['data'] is Map<String, dynamic>)
+              ? (body['data'] as Map<String, dynamic>)
+              : (body is Map<String, dynamic> ? body : <String, dynamic>{});
 
-        final company = (data['company'] ?? const {}) as Map<String, dynamic>;
-        school = (data['school'] ?? company['name'] ?? school).toString();
-
-        await _saveToPrefs();
-      } catch (e) {
-        error = 'Profile parsing error: $e';
-      }
-    } else {
-      error = (res as ApiErr).message;
+      _applyServerJson(data);
+    } catch (e) {
+      error = _friendlyError(e);
+    } finally {
+      loading = false;
+      notifyListeners();
     }
-
-    loading = false;
-    notifyListeners();
   }
 
-  /// Update local fields as user types (does not persist yet).
+  /// Loads schools for dropdown.
+  /// Adjust the endpoint if yours differs. Expected response:
+  /// - either: [{id, name}, ...]
+  /// - or:     { results: [{id, name}, ...], ... }
+  Future<void> fetchSchools() async {
+    schoolsLoading = true;
+    notifyListeners();
+
+    try {
+      final ApiResult res = await _api.get('/schools/');
+
+      if (res is ApiErr) {
+        // keep prior list; surface error lightly
+        error = 'Could not load schools: ${res.message}';
+        return;
+      }
+      if (res is! ApiOk) {
+        error = 'Unexpected schools response';
+        return;
+      }
+
+      final data = res.data;
+      List raw;
+      if (data is List) {
+        raw = data;
+      } else if (data is Map && data['results'] is List) {
+        raw = data['results'] as List;
+      } else {
+        raw = const [];
+      }
+
+      schools = raw
+          .whereType<Map>()
+          .map((m) => School.fromMap(m))
+          .where((s) => s.id > 0 && s.name.isNotEmpty)
+          .toList();
+    } catch (e) {
+      error = _friendlyError(e);
+    } finally {
+      schoolsLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Save current local state to server (PUT). Sends `school_id` if set.
+  Future<void> saveToServer({required int userId}) async {
+    loading = true;
+    error = null;
+    notifyListeners();
+
+    try {
+      final payload = {
+        'first_name': firstName,
+        'last_name':  lastName,
+        'phone':      phone,
+        'email':      email,
+        if (schoolId != null) 'school_id': schoolId, // <- important
+      };
+
+      final ApiResult res = await _api.put('/users/$userId/', data: payload);
+
+      if (res is ApiErr) { error = res.message; return; }
+      if (res is! ApiOk) { error = 'Unexpected response'; return; }
+
+      final dynamic body = res.data;
+      final Map<String, dynamic> data =
+          (body is Map<String, dynamic> && body['data'] is Map<String, dynamic>)
+              ? (body['data'] as Map<String, dynamic>)
+              : (body is Map<String, dynamic> ? body : <String, dynamic>{});
+
+      _applyServerJson(data);
+    } catch (e) {
+      error = _friendlyError(e);
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Push edits from UI into local state (does not call server).
   void updateLocal({
     String? firstName_,
     String? lastName_,
     String? phone_,
     String? email_,
-    String? school_,
   }) {
     if (firstName_ != null) firstName = firstName_;
     if (lastName_  != null) lastName  = lastName_;
     if (phone_     != null) phone     = phone_;
     if (email_     != null) email     = email_;
-    if (school_    != null) school    = school_;
     notifyListeners();
   }
 
-  /// Set a new local photo path (picked via image_picker). Persist locally.
-  Future<void> setLocalPhoto(String filePath) async {
-    photo = filePath; // store as-is; not uploaded to mock API (file upload not supported)
-    await _saveToPrefs();
-    notifyListeners();
-  }
-
-  /// Optionally set a network URL photo (if you later allow URL entry).
-  Future<void> setPhotoUrl(String url) async {
-    photo = url;
-    await _saveToPrefs();
-    notifyListeners();
-  }
-
-  /// Change active user id (handy for testing different dummy users)
-  Future<void> setUserId(int id, {bool refresh = true}) async {
-    userId = id;
-    await _saveToPrefs();
-    if (refresh) {
-      await fetchFromServer();
+  /// Called when user picks a school from dropdown.
+  void setSchoolById(int? id) {
+    schoolId = id;
+    if (id == null) {
+      schoolName = '';
     } else {
-      notifyListeners();
+      final m = schools.firstWhere(
+        (s) => s.id == id,
+        orElse: () => School(id: id, name: schoolName),
+      );
+      schoolName = m.name;
+    }
+    notifyListeners();
+  }
+
+  // ===== Helpers =====
+
+  void _applyServerJson(Map<String, dynamic> j) {
+    firstName = (j['first_name'] ?? j['firstName'] ?? firstName).toString();
+    lastName  = (j['last_name']  ?? j['lastName']  ?? lastName ).toString();
+    phone     = (j['phone']      ?? phone).toString();
+    email     = (j['email']      ?? email).toString();
+
+    final s = j['school'];
+    if (s is Map) {
+      // try to read both id + name
+      final sid = s['id'];
+      schoolId = sid is int ? sid : int.tryParse(sid?.toString() ?? '');
+      schoolName = (s['name'] ?? s['title'] ?? s['school_name'] ?? '').toString();
+    } else if (s is String) {
+      // sometimes server returns a name only
+      schoolId = j['school_id'] is int ? j['school_id'] as int? : int.tryParse('${j['school_id']}');
+      schoolName = s;
+    } else {
+      // id may be separate
+      schoolId = j['school_id'] is int ? j['school_id'] as int? : int.tryParse('${j['school_id']}');
+      // If you expose separate school_name, pick it:
+      schoolName = (j['school_name'] ?? '').toString();
     }
   }
 
-  /// Persist current state to API (PUT) and cache to SharedPreferences.
-  /// NOTE: DummyJSON cannot accept a binary upload; if `photo` is a local file path,
-  /// we DO NOT send it to the mock API. If it's an http(s) URL, we include it as 'image'.
-  Future<void> saveToServer() async {
-    loading = true;
-    error = null;
-    notifyListeners();
-
-    final payload = <String, dynamic>{
-      'firstName': firstName,
-      'lastName':  lastName,
-      'email':     email,
-      'company': {
-        'name': school,
-      },
-      if (hasNetworkPhoto) 'image': photo,
-    };
-
-    final ApiResult res =
-        await _api.updateProfile(userId: userId, payload: payload);
-
-    if (res is ApiOk) {
-      await _saveToPrefs();
-    } else {
-      error = (res as ApiErr).message;
+  String _friendlyError(Object e) {
+    if (e is DioException) {
+      final code = e.response?.statusCode;
+      final msg  = e.response?.data is Map
+          ? (e.response?.data['message'] ?? e.message)
+          : e.message;
+      return 'Server error${code != null ? ' ($code)' : ''}: ${msg ?? 'unexpected error'}';
     }
-
-    loading = false;
-    notifyListeners();
-  }
-
-  // ------------------------ Persistence ------------------------
-
-  Future<void> _saveToPrefs() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setInt(_kUserId, userId);
-    await p.setString(_kFirstName, firstName);
-    await p.setString(_kLastName,  lastName);
-    await p.setString(_kEmail,     email);
-    await p.setString(_kSchool,    school);
-    await p.setString(_kPhoto,     photo);
-  }
-
-  Future<void> _loadFromPrefs() async {
-    final p = await SharedPreferences.getInstance();
-    userId    = p.getInt(_kUserId)        ?? userId;
-    firstName = p.getString(_kFirstName)  ?? firstName;
-    lastName  = p.getString(_kLastName)   ?? lastName;
-    email     = p.getString(_kEmail)      ?? email;
-    school    = p.getString(_kSchool)     ?? school;
-    photo     = p.getString(_kPhoto)      ?? photo;
+    return 'Unexpected error: $e';
   }
 }

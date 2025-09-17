@@ -1,12 +1,10 @@
 // lib/main.dart
 import 'package:flutter/material.dart';
+import 'package:image_duplication_mobile_ui/screens/ChangePassword_screen.dart';
 import 'package:provider/provider.dart';
-
 import 'package:image_duplication_mobile_ui/state_management/user_provider.dart';
 import 'package:image_duplication_mobile_ui/state_management/profile_provider.dart';
-import 'package:image_duplication_mobile_ui/api/api_client.dart'; // ⬅️ import ApiClient
-
-import 'package:image_duplication_mobile_ui/screens/ChangePassword_screen.dart';
+import 'package:image_duplication_mobile_ui/api/api_client.dart';
 import 'package:image_duplication_mobile_ui/screens/FAQ_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/alerts_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/camera_screen.dart';
@@ -19,7 +17,6 @@ import 'package:image_duplication_mobile_ui/screens/profile_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/setting_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/signup_screen.dart';
 import 'package:image_duplication_mobile_ui/screens/login_screen.dart';
-
 import 'package:image_duplication_mobile_ui/utils/colours.dart';
 import 'package:image_duplication_mobile_ui/utils/routes.dart';
 
@@ -35,12 +32,15 @@ class AppRoot extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider<UserProvider>(
-          create: (_) => UserProvider(),
-        ),
-        // ⬇️ PASS THE REQUIRED ARGUMENT
+        // 1) Provide a single ApiClient for the whole app
+        Provider<ApiClient>(create: (_) => ApiClient()),
+
+        // 2) Your other providers
+        ChangeNotifierProvider<UserProvider>(create: (_) => UserProvider()),
+
+        // 3) Reuse the same ApiClient inside ProfileProvider
         ChangeNotifierProvider<ProfileProvider>(
-          create: (_) => ProfileProvider(ApiClient()),
+          create: (ctx) => ProfileProvider(ctx.read<ApiClient>()),
         ),
       ],
       child: const MyApp(),
@@ -65,7 +65,7 @@ class MyApp extends StatelessWidget {
         R.login: (_) => const LoginScreen(),
         R.signup: (_) => const SignupScreen(),
         R.forget: (_) => const ForgetPasswordScreen(),
-        R.changepass: (_) => const ChangePasswordScreen(),
+        R.changepass: (_) => const ChangePasswordScreen(), // uses context.read<ApiClient>()
         R.faq: (_) => const FaqScreen(),
         R.home: (_) => const HomeScreen(),
         R.profile: (_) => const ProfileScreen(),
