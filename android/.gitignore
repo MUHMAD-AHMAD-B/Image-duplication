@@ -1,14 +1,79 @@
-gradle-wrapper.jar
-/.gradle
-/captures/
-/gradlew
-/gradlew.bat
-/local.properties
-GeneratedPluginRegistrant.java
-.cxx/
+# ============================================
+# FLUTTER / DART / ANDROID / iOS .gitignore
+# Project: Image-Duplication
+# ============================================
 
-# Remember to never publicly share your keystore.
-# See https://flutter.dev/to/reference-keystore
+# --- Flutter / Dart ---
+.dart_tool/
+.packages
+.pub-cache/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.melos_tool/
+coverage/
+
+# --- Android Build Artifacts ---
+.gradle/
+android/.gradle/
+android/app/build/
+android/app/.cxx/
+*.apk
+*.aab
+*.so
+*.zip
+*.dex
+*.class
+
+# --- Gradle Wrapper ---
+gradlew
+gradlew.bat
+gradle-wrapper.jar
+/local.properties
+
+# --- Java / Kotlin Generated Files ---
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+**/*.iml
+
+# --- iOS Build Artifacts ---
+ios/.symlinks/
+ios/Flutter/App.framework
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+ios/Pods/
+ios/build/
+*.xcworkspace
+*.xcuserstate
+*.xcuserdata
+*.xcuserdatad
+*.moved-aside
+DerivedData/
+
+# --- IDE and Editor Directories ---
+.idea/
+.vscode/
+*.swp
+*.swo
+*.tmp
+*.log
+
+# --- System Files ---
+.DS_Store
+Thumbs.db
+ehthumbs.db
+
+# --- Capture and Temporary Outputs ---
+/captures/
+/outputs/
+/.cxx/
+
+# --- Signing & Keystore (Never commit these!) ---
 key.properties
 **/*.keystore
 **/*.jks
+
+# --- Miscellaneous ---
+pubspec.lock
+.env
+*.bak
+*.orig
