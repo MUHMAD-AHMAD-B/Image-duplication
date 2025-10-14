@@ -1,4 +1,6 @@
 // lib/screens/signup_screen.dart
+// ignore_for_file: deprecated_member_use, use_build_context_synchronously, unused_element_parameter, unused_local_variable
+
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';

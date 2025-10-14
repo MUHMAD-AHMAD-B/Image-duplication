@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use, use_build_context_synchronously, unused_element_parameter
+
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
@@ -44,17 +46,42 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() => _loading = true);
     try {
+      // DEBUG: log outgoing attempt (masking password)
+      debugPrint('[LOGIN] Attempting login for identifier="$identifier"');
+
       final _ = await _auth.login(identifier, password);
+
+      // DEBUG: log AuthService raw result (whatever it returned)
+      debugPrint('[LOGIN] Success. AuthService.login() result: ${_}');
+
       if (!mounted) return;
 
       final userProvider = Provider.of<UserProvider>(context, listen: false);
+
+      // DEBUG: provider handoff + navigation target
+      debugPrint('[LOGIN] userProvider.login("$identifier", "••••")');
+
       userProvider.login(identifier, password);
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Login successful.')),
       );
+
+      // DEBUG: navigation target name
+      debugPrint('[LOGIN] Navigating to ${R.home}');
       Navigator.of(context).pushNamedAndRemoveUntil(R.home, (route) => false);
     } on DioException catch (e) {
+      // DEBUG: dump detailed Dio exception context
+      debugPrint('================ [LOGIN] DIO EXCEPTION ================');
+      debugPrint('[LOGIN] type=${e.type}');
+      debugPrint('[LOGIN] message=${e.message}');
+      debugPrint('[LOGIN] statusCode=${e.response?.statusCode}');
+      debugPrint('[LOGIN] data=${e.response?.data}');
+      debugPrint('[LOGIN] headers=${e.response?.headers}');
+      debugPrint('[LOGIN] request.method=${e.requestOptions.method}');
+      debugPrint('[LOGIN] request.uri=${e.requestOptions.uri}');
+      debugPrint('======================================================');
+
       final code = e.response?.statusCode;
       final serverMsg = e.response?.data is Map
           ? (e.response?.data['detail'] ?? e.response?.data['message'])
@@ -68,6 +95,8 @@ class _LoginScreenState extends State<LoginScreen> {
       };
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } catch (e) {
+      // DEBUG: any other thrown error
+      debugPrint('[LOGIN] UNKNOWN ERROR: $e');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error: $e')),
       );

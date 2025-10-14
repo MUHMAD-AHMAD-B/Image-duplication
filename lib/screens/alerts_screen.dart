@@ -1,4 +1,6 @@
 // lib/screens/alerts_screen.dart
+// ignore_for_file: deprecated_member_use
+
 import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
@@ -121,7 +123,6 @@ class AlertsProvider extends ChangeNotifier {
         case AlertsSort.dateDesc:
           return b.uploadedAt.compareTo(a.uploadedAt);
         case AlertsSort.dateAsc:
-        default:
           return a.uploadedAt.compareTo(b.uploadedAt);
       }
     });

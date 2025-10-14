@@ -1,6 +1,6 @@
 // lib/main.dart
 import 'package:flutter/material.dart';
-import 'package:image_duplication_mobile_ui/screens/ChangePassword_screen.dart';
+import 'package:image_duplication_mobile_ui/screens/changePassword_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:image_duplication_mobile_ui/state_management/user_provider.dart';
 import 'package:image_duplication_mobile_ui/state_management/profile_provider.dart';

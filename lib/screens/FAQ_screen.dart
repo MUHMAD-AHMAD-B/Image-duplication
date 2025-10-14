@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use, file_names, unused_element_parameter, prefer_final_fields
+
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:image_duplication_mobile_ui/utils/colours.dart';

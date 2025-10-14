@@ -1,4 +1,6 @@
 // lib/screens/gallery_screen.dart
+// ignore_for_file: use_build_context_synchronously
+
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
@@ -174,7 +176,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       } else if (result is ApiErr) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(result.message ?? 'Upload failed')),
+          SnackBar(content: Text(result.message)),
         );
       } else {
         if (!mounted) return;

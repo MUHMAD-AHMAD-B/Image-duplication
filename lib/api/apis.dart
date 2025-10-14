@@ -4,7 +4,7 @@
 class ApiConfig {
   // --- Base URL ---
   // Keep trailing '/api' or '/api/' — client normalizes to ensure a single trailing slash.
-  static const String baseUrl = "https://ISHTIAQ.pythonanywhere.com/api";
+  static const String baseUrl = "http://192.168.100.129:8000/api";
   static String profileOf(int id) => '/users/$id/'; // baseUrl already has '/api'
 
 
@@ -12,6 +12,11 @@ class ApiConfig {
   static const String loginPath           = "/auth/login/";           // POST
   static const String registerPath        = "/auth/register/";        // POST
   static const String changePasswordPath  = "/change-password/"; // POST
+
+  // --- Forgot Password (OTP flow) ---
+  static const String requestResetPath      = "/request-reset/";      // POST { email }
+  static const String verifyOtpPath         = "/verify-otp/";         // POST { email, otp }
+  static const String resetPasswordOtpPath  = "/reset-password/";     // POST { reset_token, new_password }
 
   // --- Image Operations ---
   static const String uploadImagePath   = "/images/";             // POST multipart

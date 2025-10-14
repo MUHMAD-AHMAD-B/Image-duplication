@@ -17,8 +17,8 @@ class AuthService {
     BaseOptions(
       baseUrl: ApiConfig.baseUrl, // e.g., "https://ISHTIAQ.pythonanywhere.com/api"
       headers: {'Content-Type': 'application/json'},
-      connectTimeout: const Duration(seconds: 12),
-      receiveTimeout: const Duration(seconds: 20),
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 30),
     ),
   );
 

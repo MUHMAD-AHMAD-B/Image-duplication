@@ -4,6 +4,8 @@
 // Depends on: AppColours, AppConst
 // ============================================================================
 
+// ignore_for_file: deprecated_member_use
+
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:image_duplication_mobile_ui/utils/colours.dart';

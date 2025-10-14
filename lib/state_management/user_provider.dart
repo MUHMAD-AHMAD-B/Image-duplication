@@ -1,6 +1,5 @@
 // lib/state_management/user_provider.dart
 import 'package:flutter/material.dart';
-import 'package:image_duplication_mobile_ui/api/apis.dart';
 import 'package:image_duplication_mobile_ui/api/api_client.dart';
 import 'package:image_duplication_mobile_ui/api/api_result.dart';
 

@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
@@ -17,7 +19,8 @@ import 'package:image_duplication_mobile_ui/utils/colours.dart';
 import 'package:image_duplication_mobile_ui/utils/constants.dart';
 
 /// Selection constraints
-const int kMaxSelection = 2;
+/// Unlimited selection; require minimum 2 to analyze.
+const bool kUnlimitedSelection = true;
 
 class ComparisonScreen extends StatefulWidget {
   const ComparisonScreen({super.key});
@@ -35,10 +38,15 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
   // Prevent double-opening pickers
   bool _isPicking = false;
 
-  // Server compare result (Django spec)
-  double? _similarityPct;          // similarity_percentage (0-100 or 0-100-like)
+  // Legacy two-image fields (kept for back-compat)
+  double? _similarityPct;          // similarity_percentage
   bool? _isDuplicate;              // is_duplicate
   String? _comparisonDetails;      // comparison_details
+
+  // New multi-image analysis fields
+  Map<String, List<String>>? _groups;     // { "Group 1": ["image_1","image_2"], ... }
+  Map<String, int>? _head_counts;         // optional: { "image_1": 3, ... } (keys normalized)
+  String? _analysisMessage;               // optional: success/message from API
 
   // ===============================================================
   // PICKERS
@@ -71,7 +79,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
         path: x.path,
       )).toList();
 
-      _addWithCap(newItems, sourceLabel: 'gallery');
+      _addWithoutCap(newItems, sourceLabel: 'gallery');
     } catch (e) {
       setState(() => _error = 'Failed to pick from gallery: $e');
     } finally {
@@ -91,7 +99,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
         type: FileType.custom,
         allowedExtensions: ['jpg','jpeg','png','webp','heic','heif'],
         withData: false,
-        dialogTitle: 'Select up to $kMaxSelection images from Drive/Cloud',
+        dialogTitle: 'Select images from Drive/Cloud',
       );
       if (result == null) return;
 
@@ -128,7 +136,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
         path: f.path!,
       )).toList();
 
-      _addWithCap(newItems, sourceLabel: 'cloud');
+      _addWithoutCap(newItems, sourceLabel: 'cloud');
     } catch (e) {
       setState(() => _error = 'Failed to pick from Cloud/Drive: $e');
     } finally {
@@ -139,7 +147,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
   bool _isCloudAuthority(String identifierUri) {
     try {
       final u = Uri.parse(identifierUri);
-      final auth = (u.authority ?? '').toLowerCase();
+      final auth = (u.authority).toLowerCase();
 
       const allowedAuthorities = <String>{
         'com.google.android.apps.docs.storage',
@@ -180,74 +188,104 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     }
   }
 
-  void _addWithCap(List<_PickedItem> candidates, {required String sourceLabel}) {
+  void _addWithoutCap(List<_PickedItem> candidates, {required String sourceLabel}) {
     if (candidates.isEmpty) return;
 
-    final remaining = kMaxSelection - _picked.length;
-    if (remaining <= 0) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('You can select up to $kMaxSelection images only. Remove some to add more.')),
-      );
-      return;
-    }
-
-    final toAdd = candidates.take(remaining).toList();
-    final trimmedCount = candidates.length - toAdd.length;
-
     setState(() {
-      _picked.addAll(toAdd);
+      _picked.addAll(candidates);
+      // Clear previous results if user changes selection
+      _clearResultsOnly();
     });
 
-    if (trimmedCount > 0 && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Only $kMaxSelection images allowed; added first $remaining from $sourceLabel.')),
-      );
-    }
+    // No cap/snackbar: unlimited selection
   }
 
   // ===============================================================
-  // COMPARE (REAL BACKEND)
+  // ANALYZE / COMPARE (REAL BACKEND)
   // ===============================================================
   Future<void> _compare() async {
-    if (_picked.length != kMaxSelection) {
-      setState(() => _error = 'Please select exactly $kMaxSelection images to compare.');
+    if (_picked.length < 2) {
+      setState(() => _error = 'Please select at least 2 images to analyze.');
       return;
     }
 
     setState(() {
       _busy = true;
       _error = null;
-      _similarityPct = null;
-      _isDuplicate = null;
-      _comparisonDetails = null;
+      _clearResultsOnly();
     });
 
     try {
       final api = context.read<ApiClient>();
 
-      final img1 = File(_picked[0].path);
-      final img2 = File(_picked[1].path);
-      if (!img1.existsSync() || !img2.existsSync()) {
-        throw Exception('Selected files were not found on disk.');
+      // Build files list
+      final files = <File>[];
+      for (final it in _picked) {
+        final f = File(it.path);
+        if (!f.existsSync()) {
+          throw Exception('File not found: ${it.name}');
+        }
+        files.add(f);
       }
 
-      final result = await api.compareImages(image1: img1, image2: img2);
+      // Preferred: new multi-image analyze endpoint
+      ApiResult result;
+      try {
+        result = await api.analyzeImages(images: files);
+      } catch (_) {
+        // Fallback: if only two selected and analyzeImages isn't present
+        if (files.length == 2) {
+          result = await api.compareImages(image1: files[0], image2: files[1]);
+        } else {
+          rethrow;
+        }
+      }
 
       if (result is ApiErr) {
         throw Exception(result.message);
       }
 
-      // ApiOk
-      dynamic body = (result as ApiOk).data;
-      // The ApiClient already _unwraps to body['data'] when present.
-      // But if the backend returns raw top-level keys, handle that too.
+      final body = (result as ApiOk).data;
 
       if (body is Map<String, dynamic>) {
+        // Try grouped (multi) first
+        if (body['groups'] is Map) {
+          final groupsMap = (body['groups'] as Map).map(
+            (k, v) => MapEntry(k.toString(), (v as List).map((e) => e.toString()).toList()),
+          );
+
+          // Support both `counts` and `head_counts`.
+          Map<String, int>? cnt;
+          if (body['counts'] is Map) {
+            cnt = (body['counts'] as Map).map(
+              (k, v) => MapEntry(k.toString(), (v as num).toInt()),
+            );
+          } else if (body['head_counts'] is Map) {
+            // Normalize `"1"` -> "image_1" style keys to match comparisons.
+            final raw = (body['head_counts'] as Map);
+            cnt = {};
+            raw.forEach((k, v) {
+              final ks = k.toString();
+              // If numeric like "1", "2", normalize to "image_<n>"
+              final asNum = int.tryParse(ks);
+              final normalizedKey = (asNum != null) ? 'image_$asNum' : ks;
+              final n = (v is num) ? v.toInt() : int.tryParse('$v');
+              if (n != null) cnt![normalizedKey] = n;
+            });
+          }
+
+          setState(() {
+            _groups = groupsMap.cast<String, List<String>>();
+            _head_counts = cnt?.cast<String, int>();
+            _analysisMessage = body['message']?.toString();
+          });
+          return;
+        }
+
+        // Legacy two-file payload
         final sim = body['similarity_percentage'];
         final dup = body['is_duplicate'];
         final det = body['comparison_details'];
-
         setState(() {
           _similarityPct = _asDouble(sim);
           _isDuplicate = (dup is bool) ? dup : null;
@@ -257,7 +295,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
         throw Exception('Unexpected response structure: $body');
       }
     } catch (e) {
-      setState(() => _error = 'Comparison failed: $e');
+      setState(() => _error = 'Analysis failed: $e');
     } finally {
       setState(() => _busy = false);
     }
@@ -270,14 +308,107 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     return double.tryParse(s);
   }
 
+  void _clearResultsOnly() {
+    _similarityPct = null;
+    _isDuplicate = null;
+    _comparisonDetails = null;
+    _groups = null;
+    _head_counts = null;
+    _analysisMessage = null;
+  }
+
   void _clearAll() {
     setState(() {
       _picked.clear();
-      _similarityPct = null;
-      _isDuplicate = null;
-      _comparisonDetails = null;
+      _clearResultsOnly();
       _error = null;
     });
+  }
+
+  // ===== Helpers to map server IDs to local picks =====
+  // If server labels uploads as image_1, image_2, ... in order,
+  // we can map "image_k" -> local file index (k-1).
+  int? _indexFromServerId(String imageId) {
+    // Expect "image_<n>"
+    final parts = imageId.split('_');
+    if (parts.length == 2) {
+      final n = int.tryParse(parts[1]);
+      if (n != null && n >= 1 && n <= _picked.length) return n - 1;
+    }
+    return null;
+  }
+
+  String _prettyMemberLabel(String imageId) {
+    final idx = _indexFromServerId(imageId);
+    final fileName = (idx != null && idx >= 0 && idx < _picked.length)
+        ? _picked[idx].name
+        : '(local file unknown)';
+    final hc = _head_counts?[imageId];
+    return hc != null ? '$imageId  —  $fileName  —  headcount: $hc' : '$imageId  —  $fileName';
+  }
+
+  void _showGroupDetailsSheet(String groupName, List<String> members) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColours.innerDark.withOpacity(0.98),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.groups_3_rounded, color: Colors.white),
+                    const SizedBox(width: 8),
+                    Text(
+                      groupName,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        fontFamily: AppConst.fontPrimary,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (members.length > 1)
+                      const _DupBadge(),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ...members.map((m) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.image_outlined, color: Colors.white70, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _prettyMemberLabel(m),
+                          style: const TextStyle(color: Colors.white70, fontSize: 13, fontFamily: AppConst.fontPrimary),
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+                const SizedBox(height: 10),
+                if (members.length > 1)
+                  const Text(
+                    'Note: Images in the same group are considered duplicates/similar.',
+                    style: TextStyle(color: Colors.white54, fontSize: 12, fontFamily: AppConst.fontPrimary),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -306,7 +437,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'CONFIDENCE',
+                          'COMPARISON',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 26,
@@ -368,9 +499,9 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: _PrimaryButton(
-                              label: _busy ? 'Comparing…' : 'Compare',
+                              label: _busy ? 'Analyzing…' : 'Analyze',
                               icon: Icons.play_arrow_rounded,
-                              onTap: (_picked.length == kMaxSelection && !_busy) ? _compare : null,
+                              onTap: (_picked.length >= 2 && !_busy) ? _compare : null,
                             ),
                           ),
                         ],
@@ -397,7 +528,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                             const Icon(Icons.info_outline, size: 16, color: Colors.white70),
                             const SizedBox(width: 6),
                             Text(
-                              'Select exactly $kMaxSelection images. Selected: ${_picked.length}/$kMaxSelection',
+                              'Select at least 2 images. Selected: ${_picked.length}',
                               style: const TextStyle(color: Colors.white70, fontSize: 12, fontFamily: AppConst.fontPrimary),
                             ),
                           ],
@@ -411,23 +542,48 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                           const SizedBox(height: 16),
                         ],
 
-                        if (_similarityPct != null || _isDuplicate != null || (_comparisonDetails != null && _comparisonDetails!.isNotEmpty)) ...[
+                        // ===== New: Groups section (multi-image) =====
+                        if (_groups != null && _groups!.isNotEmpty) ...[
+                          const _SectionTitle('Groups'),
+                          const SizedBox(height: 8),
+                          ..._groups!.entries.map((e) {
+                            final name = e.key;
+                            final members = e.value;
+                            final hasDup = members.length > 1;
+                            return _GroupTile(
+                              groupName: name,
+                              members: members,
+                              head_counts: _head_counts,
+                              onTap: () => _showGroupDetailsSheet(name, members),
+                              showDupBadge: hasDup,
+                            );
+                          }),
+                          const SizedBox(height: 12),
+                          if (_analysisMessage != null && _analysisMessage!.isNotEmpty)
+                            _ResultTile(
+                              icon: Icons.summarize_outlined,
+                              title: 'Analysis',
+                              subtitle: Text(
+                                _analysisMessage!,
+                                style: const TextStyle(color: Colors.white70, fontSize: 12, fontFamily: AppConst.fontPrimary),
+                              ),
+                            ),
+                        ],
+
+                        // ===== Legacy: Results for exactly-two flow =====
+                        if ((_similarityPct != null) || (_isDuplicate != null) || (_comparisonDetails != null && _comparisonDetails!.isNotEmpty)) ...[
                           const _SectionTitle('Results'),
                           const SizedBox(height: 8),
-
-                          if (_similarityPct != null)
+                          if (_similarityPct != null) ...[
                             _ResultTile(
                               icon: Icons.percent_rounded,
                               title: 'Similarity',
                               trailing: Text(
-                                '${_similarityPct!.toStringAsFixed(1)}%',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontFamily: AppConst.fontPrimary,
-                                ),
+                                '${_similarityPct!.toStringAsFixed(2)}%',
+                                style: const TextStyle(color: Colors.white, fontSize: 16, fontFamily: AppConst.fontPrimary),
                               ),
                             ),
+                          ],
                           if (_isDuplicate != null) ...[
                             const SizedBox(height: 8),
                             _ResultTile(
@@ -438,8 +594,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                                 style: TextStyle(
                                   color: _isDuplicate! ? Colors.redAccent : Colors.greenAccent,
                                   fontSize: 16,
-                                  fontFamily: AppConst.fontPrimary,
-                                ),
+                                  fontFamily: AppConst.fontPrimary),
                               ),
                             ),
                           ],
@@ -503,8 +658,7 @@ class _SectionTitle extends StatelessWidget {
       style: const TextStyle(
         color: Colors.white70,
         fontSize: 14,
-        fontFamily: AppConst.fontPrimary,
-      ),
+        fontFamily: AppConst.fontPrimary),
     );
   }
 }
@@ -580,6 +734,92 @@ class _ThumbGrid extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _GroupTile extends StatelessWidget {
+  const _GroupTile({
+    required this.groupName,
+    required this.members,
+    required this.onTap,
+    this.head_counts,
+    this.showDupBadge = false,
+  });
+
+  final String groupName;
+  final List<String> members;
+  final Map<String, int>? head_counts;
+  final VoidCallback onTap;
+  final bool showDupBadge;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = members.length;
+    final dup = showDupBadge;
+
+    return InkWell(
+      onTap: onTap,
+      child: _GlassCard(
+        child: Row(
+          children: [
+            const Icon(Icons.folder_copy_outlined, color: Colors.white),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          groupName,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            fontFamily: AppConst.fontPrimary),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (dup) const _DupBadge(),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Images: $total',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12, fontFamily: AppConst.fontPrimary),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: Colors.white70),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DupBadge extends StatelessWidget {
+  const _DupBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: Colors.redAccent.withOpacity(0.85),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: const Text(
+        'duplicates',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          fontFamily: AppConst.fontPrimary),
+      ),
     );
   }
 }

@@ -1,9 +1,82 @@
 // lib/api/api_client.dart
+// ignore_for_file: unintended_html_in_doc_comment, unnecessary_cast
+
 import 'dart:io';
 import 'package:dio/dio.dart';
 
 import 'package:image_duplication_mobile_ui/api/api_result.dart';
 import 'package:image_duplication_mobile_ui/api/apis.dart';
+
+/// ========================================================================
+/// Lightweight parser for grouped image comparisons
+/// Expected server response:
+/// {
+///   "success": true,
+///   "message": "Images compared successfully",
+///   "data": {
+///     "comparisons": {
+///       "Group 1": ["cat1.jpg", "cat_copy.jpg"],
+///       "Group 2": ["cat2.jpg"]
+///     },
+///     "head_counts": {
+///       "cat1.jpg": 3,
+///       "cat2.jpg": 1,
+///       "cat_copy.jpg": 3
+///     }
+///   }
+/// }
+/// ========================================================================
+class ImageGroupsResult {
+  final bool success;
+  final String? message;
+  final Map<String, List<String>> groups; // group -> image ids
+  final Map<String, int>? head_counts; // optional: image id -> count
+
+  ImageGroupsResult({
+    required this.success,
+    required this.groups,
+    this.message,
+    this.head_counts,
+  });
+
+  factory ImageGroupsResult.fromWrappedJson(Map<String, dynamic> json) {
+    final data = (json['data'] as Map?) ?? const {};
+    final cmp = (data['comparisons'] as Map?) ?? const {};
+
+    final groups = <String, List<String>>{};
+    cmp.forEach((k, v) {
+      if (v is List) {
+        groups[k.toString()] = v.map((e) => e.toString()).toList(growable: false);
+      }
+    });
+
+    Map<String, int>? cnt;
+    if (data['head_counts'] is Map) {
+      cnt = {};
+      (data['head_counts'] as Map).forEach((k, v) {
+        final n = (v is num) ? v.toInt() : int.tryParse('$v');
+        if (n != null) cnt![k.toString()] = n;
+      });
+    }
+
+    return ImageGroupsResult(
+      success: json['success'] == true,
+      message: json['message']?.toString(),
+      groups: groups,
+      head_counts: cnt,
+    );
+  }
+
+  String? groupOf(String id) {
+    for (final e in groups.entries) {
+      if (e.value.contains(id)) return e.key;
+    }
+    return null;
+  }
+
+  bool areTogether(String a, String b) =>
+      groupOf(a) != null && groupOf(a) == groupOf(b);
+}
 
 /// Unified API client for the Image Duplication app.
 /// - Uses ApiConfig for baseUrl/paths and default headers.
@@ -186,11 +259,25 @@ class ApiClient {
     return ApiErr(message: e.toString());
   }
 
+  /// Build FormData where all files are attached under the same field (default: 'images').
+  Future<FormData> _buildMultiImageForm(List<File> files, {String fieldName = 'images'}) async {
+    final entries = <MapEntry<String, MultipartFile>>[];
+    for (final f in files) {
+      final name = f.path.split(Platform.pathSeparator).last;
+      entries.add(MapEntry(
+        fieldName,
+        await MultipartFile.fromFile(f.path, filename: name),
+      ));
+    }
+    final form = FormData();
+    form.files.addAll(entries);
+    return form;
+  }
+
   // ---------------------------------------------------------------------------
   // AUTH
   // ---------------------------------------------------------------------------
 
-  
   /// POST /auth/register/
   Future<ApiResult> registerUser({
     required String firstName,
@@ -214,37 +301,83 @@ class ApiClient {
   }
 
   /// POST /auth/login/  { email, password }
-Future<ApiResult> login({
-  required String email,
-  required String password,
-}) async {
-  try {
-    final resp = await _dio.post(
-      _p(ApiConfig.loginPath), // should be "/auth/login/"
+  Future<ApiResult> login({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final resp = await _dio.post(
+        _p(ApiConfig.loginPath), // should be "/auth/login/"
+        data: {
+          "email": email.trim(),
+          "password": password,
+        },
+        options: Options(
+          headers: {
+            ...ApiConfig.defaultHeaders(), // no Authorization here
+            "Content-Type": "application/json",
+          },
+        ),
+      );
+
+      if (!_isOk(resp)) {
+        return ApiErr(message: _serverFailMsg(resp));
+      }
+
+      // API returns { success, message, data: {...} }
+      final body = _unwrap(resp.data);
+
+      return ApiOk(data: body);
+    } catch (e) {
+      return _dioErr(e, fallback: "Login error");
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // FORGOT PASSWORD (OTP FLOW)
+  // ---------------------------------------------------------------------------
+
+  /// POST /request-reset/
+  /// Body: { "email": "user@example.com" }
+  /// Success: { success, message }
+  Future<ApiResult> requestPasswordReset({required String email}) async {
+    return post(
+      ApiConfig.requestResetPath,
+      data: {"email": email.trim()},
+    );
+  }
+
+  /// POST /verify-otp/
+  /// Body: { "email": "user@example.com", "otp": "123456" }
+  /// Success: { success, message, reset_token }
+  Future<ApiResult> verifyOtp({
+    required String email,
+    required String otp,
+  }) async {
+    return post(
+      ApiConfig.verifyOtpPath,
       data: {
         "email": email.trim(),
-        "password": password,
+        "otp": otp.trim(),
       },
-      options: Options(
-        headers: {
-          ...ApiConfig.defaultHeaders(), // no Authorization here
-          "Content-Type": "application/json",
-        },
-      ),
     );
-
-    if (!_isOk(resp)) {
-      return ApiErr(message: _serverFailMsg(resp));
-    }
-
-    // API returns { success, message, data: {...} }
-    final body = _unwrap(resp.data);
-
-    return ApiOk(data: body);
-  } catch (e) {
-    return _dioErr(e, fallback: "Login error");
   }
-}
+
+  /// POST /reset-password/
+  /// Body: { "reset_token": "<token-from-verify>", "new_password": "..." }
+  /// Success: { success, message }
+  Future<ApiResult> resetPasswordWithToken({
+    required String resetToken,
+    required String newPassword,
+  }) async {
+    return post(
+      ApiConfig.resetPasswordOtpPath,
+      data: {
+        "reset_token": resetToken,
+        "new_password": newPassword,
+      },
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // USERS (acts as "Profile")
@@ -366,28 +499,17 @@ Future<ApiResult> login({
   }
 
   // ---------------------------------------------------------------------------
-  // IMAGE COMPARISON
+  // IMAGE COMPARISON / ANALYSIS
   // ---------------------------------------------------------------------------
 
-  /// POST /compare-images/  (multipart)
-  /// Fields:
-  ///  - image1 : file (required)
-  ///  - image2 : file (required)
-  Future<ApiResult> compareImages({
-    required File image1,
-    required File image2,
-  }) async {
+  /// Multi-image analysis using existing endpoint.
+  /// Client sends all files under a single key 'images'.
+  /// Server returns grouped ids and optional per-image 'head_counts'.
+  Future<ApiResult> analyzeImages({required List<File> images}) async {
+    if (images.isEmpty) return ApiErr(message: 'Provide at least one image');
+
     try {
-      final form = FormData.fromMap({
-        'image1': await MultipartFile.fromFile(
-          image1.path,
-          filename: image1.path.split(Platform.pathSeparator).last,
-        ),
-        'image2': await MultipartFile.fromFile(
-          image2.path,
-          filename: image2.path.split(Platform.pathSeparator).last,
-        ),
-      });
+      final form = await _buildMultiImageForm(images, fieldName: 'images');
 
       final resp = await _dio.post(
         _p(ApiConfig.comparePath), // "/compare-images/"
@@ -402,11 +524,77 @@ Future<ApiResult> login({
         ),
       );
 
-      return _isOk(resp)
-          ? ApiOk(data: _unwrap(resp.data)) // {similarity_percentage, is_duplicate, ...}
-          : ApiErr(message: _serverFailMsg(resp));
+      if (!_isOk(resp)) return ApiErr(message: _serverFailMsg(resp));
+
+      // Keep wrapper; don't _unwrap here.
+      final body = (resp.data is Map) ? (resp.data as Map<String, dynamic>) : <String, dynamic>{};
+      final parsed = ImageGroupsResult.fromWrappedJson(body);
+
+      return ApiOk(data: {
+        'success': parsed.success,
+        'message': parsed.message,
+        'groups': parsed.groups, // Map<String, List<String>>
+        if (parsed.head_counts != null) 'head_counts': parsed.head_counts,
+        'raw': body, // keep full payload for UI/debug
+      });
     } catch (e) {
-      return _dioErr(e, fallback: 'Compare images error');
+      return _dioErr(e, fallback: 'Images analysis error');
+    }
+  }
+
+  /// Backward-compatible wrapper:
+  /// Uploads two images under 'images' and infers duplication by group co-membership.
+  /// If backend labels by upload order ("image_1","image_2"), keep idsAreFilenames=false.
+  /// If backend returns filenames, set idsAreFilenames=true at the call site.
+  Future<ApiResult> compareImages({
+    required File image1,
+    required File image2,
+    bool idsAreFilenames = false,
+  }) async {
+    final res = await analyzeImages(images: [image1, image2]);
+    if (res is! ApiOk) return res;
+
+    try {
+      final data = (res as ApiOk).data as Map<String, dynamic>;
+      final groupsRaw = (data['groups'] as Map);
+      final groups = groupsRaw.map(
+        (k, v) => MapEntry(k.toString(), (v as List).map((e) => e.toString()).toList()),
+      );
+
+      final id1 = idsAreFilenames
+          ? image1.path.split(Platform.pathSeparator).last
+          : 'image_1';
+      final id2 = idsAreFilenames
+          ? image2.path.split(Platform.pathSeparator).last
+          : 'image_2';
+
+      bool isDup = false;
+      String? sameGroup;
+      for (final e in groups.entries) {
+        final members = e.value;
+        if (members.contains(id1) && members.contains(id2)) {
+          isDup = true;
+          sameGroup = e.key;
+          break;
+        }
+      }
+
+      final cnt = (data['head_counts'] as Map?)?.map(
+        (k, v) => MapEntry(k.toString(), (v as num).toInt()),
+      );
+
+      return ApiOk(data: {
+        'is_duplicate': isDup,
+        'group': sameGroup, // e.g., "Group 1" if matched
+        'image1_id': id1,
+        'image2_id': id2,
+        'image1_headcount': cnt?[id1], // retained field name for UI compatibility
+        'image2_headcount': cnt?[id2], // retained field name for UI compatibility
+        'raw': data['raw'], // full analyze payload
+      });
+    } catch (_) {
+      // If parsing changes, deliver the full analyze response to caller.
+      return res;
     }
   }
 

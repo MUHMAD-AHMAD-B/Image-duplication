@@ -1,4 +1,6 @@
 // lib/screens/change_password_screen.dart
+// ignore_for_file: deprecated_member_use, file_names
+
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -62,10 +64,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
       return;
     }
-
-    // 👇 Fetch email automatically from UserProvider
     final userEmail = context.read<UserProvider>().email;
-    if (userEmail == null || userEmail.isEmpty) {
+    if (userEmail.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("User email not found. Please login again.")),
@@ -93,7 +93,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         Navigator.of(context).pop();
       } else if (res is ApiErr) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(res.message ?? "Failed to change password.")),
+          SnackBar(content: Text(res.message)),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -437,7 +437,6 @@ class _GlassButtonCP extends StatefulWidget {
   final String? fontFamily;
 
   const _GlassButtonCP({
-    super.key,
     required this.label,
     required this.onPressed,
     this.filled = true,

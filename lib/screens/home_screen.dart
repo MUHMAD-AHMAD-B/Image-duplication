@@ -1,6 +1,7 @@
+// ignore_for_file: deprecated_member_use
+
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
-import 'package:image_duplication_mobile_ui/screens/gallery_screen.dart';
 import 'package:image_duplication_mobile_ui/utils/colours.dart';
 import 'package:image_duplication_mobile_ui/utils/constants.dart';
 import 'package:image_duplication_mobile_ui/utils/routes.dart';
